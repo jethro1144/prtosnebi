@@ -7,6 +7,8 @@ import { tuned, cleanGear } from './gear.js';
 import { arm, weapons, missiles, sees } from './missile.js';
 
 export const G = 9.81, WIN = 10, TIME = 360, MAX = 16;
+// seconds on the ground after a fall: a person, a bot, and the moment from which a person may come back with a key
+export const BACK = { person: 1.5, bot: 2.8, key: .35 };
 export const PARTS = ['eng', 'wl', 'wr', 'tail', 'hull'];
 export { MERANI };
 export const TANK = .45; // below this share of the body's health the fuel tank burns
@@ -73,6 +75,7 @@ export class Sim {
   emit(type, o) { this.ev.push({ type, ...o }); }
   spawn(p, an = null) {
     if (an === null) { let best = 0, bd = -1; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = Math.cos(k) * 2900, z = Math.sin(k) * 2300; let m = 1e9; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); m = Math.min(m, 2600) + this.R() * 500; if (m > bd) { bd = m; best = k; } } an = best; }
+    if (p.dead && !p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: true }); // the wreck does not simply vanish
     const first = this.t === 0; p.fix(); p.life = p.life + 1 & 255; p.p.set(Math.cos(an) * 2900, 0, Math.sin(an) * 2300); let top = 0; for (let r = 1; r > 0; r -= .1) top = Math.max(top, this.world.ground(p.p.x * r, p.p.z * r) - 1200 * (1 - r)); p.p.y = Math.max(620, top + 220) + this.R() * 120;
     // at the start both sides fly to the same shore of the lake; later everybody comes back towards the nearest enemy, but always past the mountain
     let gx = MOUNT.x, gz = MOUNT.z, bd = 1e9; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = MOUNT.x + Math.cos(k) * 1900, z = MOUNT.z + Math.sin(k) * 1900, dx = x - p.p.x, dz = z - p.p.z, L = Math.hypot(dx, dz), u = clamp(((MOUNT.x - p.p.x) * dx + (MOUNT.z - p.p.z) * dz) / L / L), off = Math.hypot(p.p.x + dx * u - MOUNT.x, p.p.z + dz * u - MOUNT.z); if (off < 1500 || L < 500) continue; let m = 0; if (first) m = Math.hypot(x - MOUNT.x, z - MOUNT.z - 1900) + L * .1; else { m = 9e3; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); } if (m < bd) { bd = m; gx = x; gz = z; } }
@@ -163,9 +166,12 @@ export class Sim {
   }
   count(p, by, help) { if (this.over) return; p.deaths++; if (by && by.team !== p.team) by.kills++; if (help) help.assists++; }
   // a plane of another computer went down: that computer has already decided how
-  fall(p, by, why, help, d) { if (p.dead) return; p.lastW = d.w === 'mis' ? 'mis' : 'gun'; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help, w: p.lastW }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' }); }
+  // late: its pilot is already back in the air (the news of the fall was slower than the return), so only the score changes
+  fall(p, by, why, help, d, late) { if (late) { if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help, w: d.w === 'mis' ? 'mis' : 'gun', late }); return; } if (p.dead) return; p.lastW = d.w === 'mis' ? 'mis' : 'gun'; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help, w: p.lastW }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' }); }
   wreck(p, dt) {
     p.deadT += dt; if (!p.gone) { p.v.y -= G * dt * 1.3; p.v.multiplyScalar(1 - .1 * dt); p.p.addScaledVector(p.v, dt); p.q.multiply(dq.setFromAxisAngle(c.set(0, 0, 1), p.spin * dt)); p.q.multiply(dq.setFromAxisAngle(c.set(1, 0, 0), -.35 * dt)); if (p.p.y < this.world.ground(p.p.x, p.p.z) + 1 || p.deadT > 5.5) { p.gone = true; this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p }); } }
-    if (p.mine && p.deadT > (p.human ? 4.2 : 5.5) && !this.over) this.spawn(p);
+    if (p.mine && p.deadT > (p.human ? BACK.person : BACK.bot) && !this.over) this.spawn(p);
   }
+  // the pilot does not want to wait. A key that was pressed for the last missile does not count
+  hurry(p) { if (!p.dead || !p.mine || p.deadT < BACK.key || this.over) return false; this.spawn(p); return true; }
 }
