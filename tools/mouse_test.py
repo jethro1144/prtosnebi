@@ -18,6 +18,9 @@ with sync_playwright() as p:
     for key in ('q', 'e'):
         x = pg.evaluate(ROLL); pg.keyboard.down(key); pg.wait_for_timeout(450); w = pg.evaluate('-__fr.sim.me.w.z'); pg.keyboard.up(key); print(key, 'turns', round(w * 57.3), 'degrees a second'); pg.wait_for_timeout(1200)
     pg.keyboard.down('Shift'); pg.wait_for_timeout(5900); a = pg.evaluate(Q); pg.wait_for_timeout(2000); b2 = pg.evaluate(Q); pg.keyboard.up('Shift'); print('Shift held 5.9 s', {k: a[k] for k in ('boost', 'dry', 'boosting')}, 'held 7.9 s', {k: b2[k] for k in ('boost', 'dry', 'boosting')})
+    pg.keyboard.press('Space'); pg.wait_for_timeout(80); print('Space without a target:', pg.evaluate("[__fr.sim.mis.length, __fr.hud.msg && __fr.hud.msg.s]"))
+    pg.evaluate("() => { const s = __fr.sim, me = s.me, q = s.planes[1]; for (const p of s.planes) p.shield = 0; q.dead = q.gone = false; q.mine = false; window.hold = setInterval(() => { q.p.copy(__fr.cam.position).addScaledVector(__fr.aim, 800); q.v.copy(me.v); }, 4); }"); pg.wait_for_timeout(1700); print('caught', pg.evaluate("[+__fr.sim.me.lk.toFixed(2), __fr.sim.me.mis]"))
+    pg.keyboard.press('Space'); pg.wait_for_timeout(120); print('Space', pg.evaluate("[__fr.sim.mis.filter((m) => m.by === __fr.sim.me).length, __fr.sim.me.mis]")); pg.keyboard.press('f'); pg.wait_for_timeout(120); print('F', pg.evaluate("[__fr.sim.fla.filter((f) => f.by === __fr.sim.me).length, __fr.sim.me.fla]")); pg.evaluate("clearInterval(hold)")
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300); print('pause ', pg.evaluate(Q))
     pg.wait_for_timeout(600); pg.screenshot(path='tools/shots/pause.png'); pass
     pg.wait_for_timeout(900); pg.get_by_role('button', name='გაგრძელება').click(); pg.wait_for_timeout(700); print('resume', pg.evaluate(Q))

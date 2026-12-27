@@ -3,12 +3,14 @@ import { Vector3 as V, Quaternion as Q } from 'three';
 import { clamp, lerp, sstep, rng, R_WARN, R_END, CEIL } from './world.js';
 import { think } from './bot.js';
 import { MERANI, KINDS, ERAS, era, fits } from './planes.js';
+import { arm, weapons, missiles } from './missile.js';
 
 export const G = 9.81, WIN = 10, TIME = 360, MAX = 16;
 export const PARTS = ['eng', 'wl', 'wr', 'tail', 'hull'];
 export { MERANI };
 export const TANK = .45; // below this share of the body's health the fuel tank burns
-export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1 } };
+// the bots. fire: seconds between their missiles; see: how early they turn away from one, flare: how early they drop a flare (s before it comes), wit: how often they think of it
+export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5, fire: 55, see: 1.3, flare: .9, wit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75, fire: 17, see: 2.2, flare: 1.6, wit: .8 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1, fire: 9, see: 3, flare: 1.9, wit: 1 } };
 export const NAMES = ['ელვარე', 'გრიგალი', 'ნიავი', 'ზვირთი', 'მეხი', 'ქარბუქი', 'ალმასი', 'შევარდენი'];
 // Help with aiming. cone: how far from the nose the guns can follow the cross (radians); how many metres around the mark count as "on it" is in planes.js (wide);
 // stay: how much the aim turns together with the mark; pull: how much the guns correct the last bit.
@@ -27,7 +29,7 @@ export const fwd = (q, o) => o.set(0, 0, -1).applyQuaternion(q);
 
 export class Plane {
   constructor(id, name, spec, human) { this.id = id; this.name = name; this.spec = spec; this.human = human; this.team = id; this.look = 0; this.owner = 0; this.mine = true; this.life = 0; this.net = null; this.a = new V(); this.ld = new V(); this.aimed = false; this.p = new V(); this.p0 = new V(); this.v = new V(0, 0, -100); this.q = new Q(); this.q0 = new Q(); this.w = new V(); this.hp = {}; this.ctl = { aim: new V(0, 0, -1), roll: 0, fire: false, boost: false, thr: 1 }; this.kills = 0; this.deaths = 0; this.hits = 0; this.shots = 0; this.assists = 0; this.ai = {}; this.dmgBy = new Map(); this.fix(); }
-  fix() { for (const k of PARTS) this.hp[k] = this.spec.hp[k]; this.fire = 0; this.dead = false; this.gone = false; this.heat = 0; this.hot = false; this.gunT = 0; this.boost = 1; this.boostWait = 0; this.boosting = false; this.shield = 3; this.dry = false; this.firing = false; this.lock = null; this.fl = null; this.a.set(0, 0, 0); this.sinceHit = 99; this.g = 1; this.dmgBy.clear(); this.torn = ''; this.cloud = false; }
+  fix() { arm(this); this.lastW = 'gun'; for (const k of PARTS) this.hp[k] = this.spec.hp[k]; this.fire = 0; this.dead = false; this.gone = false; this.heat = 0; this.hot = false; this.gunT = 0; this.boost = 1; this.boostWait = 0; this.boosting = false; this.shield = 3; this.dry = false; this.firing = false; this.lock = null; this.fl = null; this.a.set(0, 0, 0); this.sinceHit = 99; this.g = 1; this.dmgBy.clear(); this.torn = ''; this.cloud = false; }
   get speed() { return this.v.length(); }
   get health() { let s = 0, m = 0; for (const k of PARTS) { s += Math.max(0, this.hp[k]); m += this.spec.hp[k]; } return s / m; }
   loss(k) { return 1 - clamp(this.hp[k] / this.spec.hp[k]); }
@@ -49,7 +51,7 @@ export function follow(p, P, aim, up, k = AIM.stay) { const q = p.lock; if (!q) 
 export class Sim {
   // auth: this computer keeps the score, the clock and the pick-ups. In a game with friends only the host does.
   constructor(world, { mode = 'ffa', level = 'normal', bots = 4, seed = 1, human = true, name = 'შენ', look = 0, kind = '', age = 'new', list = null, goal = 0, auth = true, net = false } = {}) {
-    this.world = world; this.mode = mode; this.age = era(age); this.lev = level; this.level = LEVELS[level]; this.R = rng(seed); this.t = 0; this.clk = 0; this.ev = []; this.shots = []; this.over = null; this.planes = []; this.auth = auth; this.net = net; this.me = null; this.goal = goal || goalFor(mode, 1);
+    this.world = world; this.mode = mode; this.age = era(age); this.lev = level; this.level = LEVELS[level]; this.R = rng(seed); this.t = 0; this.clk = 0; this.ev = []; this.shots = []; this.mis = []; this.fla = []; this.over = null; this.planes = []; this.auth = auth; this.net = net; this.me = null; this.goal = goal || goalFor(mode, 1);
     for (const o of world.orbs) o.t = 0; const L = list || roster(mode, human ? [{ id: 0, name, look, kind, team: 0 }] : [], bots, age); for (const d of L) this.add(d); if (human && !list) this.me = this.planes[0];
     if (!net || auth) { const n = {}; this.planes.forEach((p, i) => { const k = n[p.team] = (n[p.team] || 0) + 1; this.spawn(p, mode === 'ffa' ? i / this.planes.length * 6.283 + .6 : .6 + p.team * Math.PI + (k % 2 ? 1 : -1) * (k >> 1) * .2); }); }
   }
@@ -63,17 +65,17 @@ export class Sim {
     if (an === null) { let best = 0, bd = -1; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = Math.cos(k) * 2900, z = Math.sin(k) * 2300; let m = 1e9; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); m = Math.min(m, 2600) + this.R() * 500; if (m > bd) { bd = m; best = k; } } an = best; }
     p.fix(); p.life = p.life + 1 & 255; p.p.set(Math.cos(an) * 2900, 0, Math.sin(an) * 2300); let top = 0; for (let r = 1; r > 0; r -= .1) top = Math.max(top, this.world.ground(p.p.x * r, p.p.z * r) - 1200 * (1 - r)); p.p.y = Math.max(620, top + 220) + this.R() * 120;
     a.set(-p.p.x, 0, -p.p.z).normalize(); p.v.copy(a).multiplyScalar(p.spec.cruise); p.q.setFromUnitVectors(b.set(0, 0, -1), a); if (Math.abs(a.z - 1) < .001) p.q.setFromAxisAngle(b.set(0, 1, 0), Math.PI); { const h = Math.atan2(-a.x, -a.z); p.q.setFromAxisAngle(b.set(0, 1, 0), h); }
-    p.w.set(0, 0, 0); p.p0.copy(p.p); p.q0.copy(p.q); p.ctl.aim.copy(a); p.ctl.thr = 1; p.ai.tgt = null; p.ai.mode = 'fly'; this.emit('spawn', { p });
+    p.w.set(0, 0, 0); p.p0.copy(p.p); p.q0.copy(p.q); p.ctl.aim.copy(a); p.ctl.thr = 1; p.ai.tgt = null; p.ai.mode = 'fly'; p.ai.mt = this.t + this.level.fire * (.3 + .7 * this.R()); this.emit('spawn', { p });
   }
   step(dt) {
     if (this.over && !this.net) dt *= .35; this.t += dt; this.clk += dt * 1000; const L = this.planes;
     for (const p of L) {
       p.p0.copy(p.p); p.q0.copy(p.q); if (p.dead) { this.wreck(p, dt); continue; } e.copy(p.v);
-      if (p.mine) { if (!p.human || p.auto) { think(this, p, dt); if (p.auto === 'calm') p.ctl.fire = false; } this.fly(p, dt); if (!p.dead) this.guns(p, dt); }
+      if (p.mine) { if (!p.human || p.auto) { think(this, p, dt); if (p.auto === 'calm') p.ctl.fire = false; } this.fly(p, dt); if (!p.dead) { this.guns(p, dt); weapons(this, p, dt); } }
       else { this.pose?.(p, dt); p.sinceHit += dt; p.cloud = this.world.inCloud(p.p); p.g = 1 + p.w.x * p.speed / G * 58 / p.spec.gmax; this.ghost(p, dt); }
       p.a.lerp(e.sub(p.v).divideScalar(-dt).clampLength(0, p.spec.gmax * 1.23), 1 - Math.exp(-dt / .12)); // how the path bends, for the mark ahead of it
     }
-    this.bullets(dt);
+    this.bullets(dt); if (this.mis.length || this.age === 'new') missiles(this, dt);
     if (this.auth) for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j]; if (!p.dead && !q.dead && p.p.distanceToSquared(q.p) < 90 && !(p.shield > 0 || q.shield > 0)) { p.mine ? this.kill(p, q, 'ram') : this.ram?.(p, q); q.mine ? this.kill(q, p, 'ram') : this.ram?.(q, p); } }
     this.world.orbs.forEach((o, i) => { if (o.t > 0) { o.t -= dt; return; } for (const p of L) if (p.mine && !p.dead && (p.p.x - o.x) ** 2 + (p.p.y - o.y) ** 2 + (p.p.z - o.z) ** 2 < p.spec.grab ** 2) { if (this.auth) this.take(i, p); else this.ask?.(i, p); break; } });
     if (this.auth && !this.over) { const top = L.reduce((m, p) => p.kills > m.kills ? p : m, L[0]); let team = top.team, n = top.kills; if (this.mode !== 'ffa') for (const t of [0, 1]) if (this.points(t) > n || t === 0) { n = this.points(t); team = t; } if (n >= this.goal || this.t > TIME) this.end(team, top); }
@@ -124,7 +126,7 @@ export class Sim {
     const g = p.spec.gun; while (p.gunT <= 0) { p.gunT += 1 / g.rate; const m = p.spec.muzzles[p.side = ((p.side | 0) + 1) % p.spec.muzzles.length]; if (!ghost) p.shots++; const o = new V(...m).applyQuaternion(p.q), x = new V().copy(dir).multiplyScalar(430).sub(o).normalize(), sp = g.spread * wide; x.x += (this.R() + this.R() - 1) * sp; x.y += (this.R() + this.R() - 1) * sp; x.z += (this.R() + this.R() - 1) * sp; o.add(p.p); this.shots.push({ p: o, v: x.multiplyScalar(g.speed).add(p.v), t: g.life, by: p, dmg: g.dmg, o: o.clone(), thru: this.R() < .5, ghost }); this.emit('shot', { p, side: p.side }); }
   }
   bullets(dt) {
-    const L = this.shots; let n = 0; for (const s of L) { let hit = false; for (const p of this.planes) { if (p === s.by || p.dead || p.team === s.by.team) continue; if (s.ghost && p.mine) continue; const r = this.touch(s, p, dt); if (!r) continue; hit = true; if (s.ghost) { this.emit('spark', { p, at: r.at }); break; } if (p.shield > 0) { this.emit('ping', { p, at: r.at }); break; } s.by.hits++; this.emit('hit', { p, by: s.by, at: r.at, part: r.part }); const n = s.dmg * (p.human && !s.by.human ? this.level.hit : 1); if (p.mine) this.hurt(p, r.part, n, s.by, r.at); else this.onHit?.(p, r.part, n, s.by, r.at); break; } s.p.addScaledVector(s.v, dt); s.t -= dt; if (!hit && s.t > 0) { if (s.p.y < this.world.ground(s.p.x, s.p.z)) { this.emit('dust', { at: s.p, water: s.p.y < 1 }); continue; } L[n++] = s; } } L.length = n;
+    const L = this.shots; let n = 0; for (const s of L) { let hit = false; for (const p of this.planes) { if (p === s.by || p.dead || p.team === s.by.team) continue; if (s.ghost && p.mine) continue; const r = this.touch(s, p, dt); if (!r) continue; hit = true; if (s.ghost) { this.emit('spark', { p, at: r.at }); break; } if (p.shield > 0) { this.emit('ping', { p, at: r.at }); break; } s.by.hits++; this.emit('hit', { p, by: s.by, at: r.at, part: r.part }); const n = s.dmg * (p.human && !s.by.human ? this.level.hit : 1); if (p.mine) { p.lastW = 'gun'; this.hurt(p, r.part, n, s.by, r.at); } else this.onHit?.(p, r.part, n, s.by, r.at); break; } s.p.addScaledVector(s.v, dt); s.t -= dt; if (!hit && s.t > 0) { if (s.p.y < this.world.ground(s.p.x, s.p.z)) { this.emit('dust', { at: s.p, water: s.p.y < 1 }); continue; } L[n++] = s; } } L.length = n;
   }
   touch(s, p, dt) { // the bullet's path during this step against the parts of the plane
     a.copy(s.p).sub(p.p); b.copy(s.v).sub(p.v).multiplyScalar(dt); const k = clamp(-a.dot(b) / b.lengthSq()); if (c.copy(a).addScaledVector(b, k).lengthSq() > 130) return null; qi.copy(p.q).conjugate(); a.applyQuaternion(qi); b.applyQuaternion(qi); const f = s.by.human ? 1.75 : 1.1; let bt = 2, part = '';
@@ -139,11 +141,11 @@ export class Sim {
   }
   kill(p, by, why) {
     if (p.dead) return; if (!by && p.last && this.t - p.lastT < 9) by = p.last; if (by === p) by = null; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.spin = (this.R() < .5 ? -1 : 1) * (2.4 + this.R() * 3) * (why === 'wl' ? -Math.sign(1) : 1); p.gone = why === 'hull' || why === 'ground' || why === 'ram'; p.boosting = p.firing = false; p.last = null;
-    let help = null; for (const [q, n] of p.dmgBy) if (q !== by && q !== p && n > 45) help = q; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); this.onKill?.(p, by, why, help); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' });
+    let help = null; for (const [q, n] of p.dmgBy) if (q !== by && q !== p && n > 45) help = q; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help, w: p.lastW }); this.onKill?.(p, by, why, help); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' });
   }
   count(p, by, help) { if (this.over) return; p.deaths++; if (by && by.team !== p.team) by.kills++; if (help) help.assists++; }
   // a plane of another computer went down: that computer has already decided how
-  fall(p, by, why, help, d) { if (p.dead) return; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' }); }
+  fall(p, by, why, help, d) { if (p.dead) return; p.lastW = d.w === 'mis' ? 'mis' : 'gun'; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help, w: p.lastW }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' }); }
   wreck(p, dt) {
     p.deadT += dt; if (!p.gone) { p.v.y -= G * dt * 1.3; p.v.multiplyScalar(1 - .1 * dt); p.p.addScaledVector(p.v, dt); p.q.multiply(dq.setFromAxisAngle(c.set(0, 0, 1), p.spin * dt)); p.q.multiply(dq.setFromAxisAngle(c.set(1, 0, 0), -.35 * dt)); if (p.p.y < this.world.ground(p.p.x, p.p.z) + 1 || p.deadT > 5.5) { p.gone = true; this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p }); } }
     if (p.mine && p.deadT > (p.human ? 4.2 : 5.5) && !this.over) this.spawn(p);

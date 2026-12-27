@@ -12,7 +12,7 @@ const elva = once(() => {
   const intake = loft([[-3.5, .60, .38, -1.02, 3], [-2.6, .70, .46, -1.02, 3.2], [-1, .74, .48, -.98, 3], [1, .70, .42, -.86, 2.8], [3, .50, .30, -.66, 2.4], [4.4, .20, .12, -.5, 2]], 28, 3), spine = loft([[-2.6, .30, .26, .72, 2.2], [-1.4, .36, .34, .72, 2.2], [.5, .32, .32, .72, 2.2], [2.6, .24, .26, .70, 2], [4.6, .14, .16, .62, 2], [5.6, .05, .06, .55, 2]], 24, 3);
   const strake = [[.5, .16, -4.7, 6, .018], [.95, .15, -3.5, 6.2, .026], [1.35, .13, -1.9, 5.25, .04]], keel = [-1, 1].map((s) => moved(wing([[0, -.45, 4.3, 1.7, .05], [0, -1.3, 4.9, 1, .045]], 1, { vertical: true, sub: 2 }), s * .5, 0, 0, s * .32));
   const out = [2.2, 3.4, 4.5, 5.2].map((x) => EL.w(x)), flap = [EL.w(2.35, .058), EL.w(4.6, .062)], stab = [[.7, -.02, 5.1, 2.5, .05], [2, -.06, 5.85, 1.9, .045], [3.1, -.1, 6.5, 1.15, .04]];
-  const wingOf = (s) => join([wing(out, s), rod(s * 5.27, .11, .8, 3.7, .075), rod(s * 5.27, .11, .55, .8, .045)]);
+  const wingOf = (s) => join([wing(out, s), rod(s * 5.22, .11, 1.0, 3.4, .05)]);
   return {
     body: join([body, intake, spine, ...both(strake), ...both([EL.w(1.35), EL.w(2.2)]), ...keel]), wl: wingOf(-1), wr: wingOf(1), al: wing(flap, -1, { from: .77, to: 1, sub: 2 }), ar: wing(flap, 1, { from: .77, to: 1, sub: 2 }), sl: wing(stab, -1), sr: wing(stab, 1), fin: wing([[0, .6, 3.2, 4, .06], [0, 1, 3.95, 3.25, .055], [0, 2.4, 5, 2.3, .05], [0, 3.7, 5.95, 1.45, .045]], 1, { vertical: true }),
     hot: join([loft([[7, .69, .67, .05, 2], [7.4, .66, .64, .05, 2], [7.95, .50, .48, .05, 2]], 32, 3), loft([[-3.56, .50, .29, -1.02, 3], [-3.45, .52, .31, -1.02, 3]], 28, 1), rod(-1, .45, -3, -2.5, .075), rod(0, -.1, -8.95, -8.2, .018)]),
@@ -36,6 +36,9 @@ float D=0.;D=max(D,uDm.x*smoothstep(-1.,-1.8,p.x)*step(p.z,4.6));D=max(D,uDm.y*s
 export const JETS = {
   elva: { geo: elva, noz: [[0, .05, 7.97, .45]], flap: [2.6, .12], stab: [6.6, -.05], mid: { wl: [-3.7, .1, 1.6], wr: [3.7, .1, 1.6], tail: [0, 1.2, 6] }, paint: jetPaint({ nose: -6.2, side: 1.16, tip: 5.0, wing: [3.5, 1.75, .72], fin: [.95, 3.12, 5.75, 2.35, .5], lines: { z: [-3.1, -.9, 1.3, 3.3, 5.1], x: [2.2, 3.4, 4.4], d: 1.35 } }) },
 };
+
+// the homing missile: a thin white body, small wings in front, larger ones behind
+export const ROCKET = once(() => { const cross = (S) => [wing(S.map(([r, z, c]) => [r, 0, z, c, .05]), 1, { sub: 1 }), wing(S.map(([r, z, c]) => [r, 0, z, c, .05]), -1, { sub: 1 }), wing(S.map(([r, z, c]) => [0, r, z, c, .05]), 1, { vertical: true, sub: 1 }), wing(S.map(([r, z, c]) => [0, -r, z, c, .05]), 1, { vertical: true, sub: 1 })]; return join([loft([[-1.55, .012, .012, 0, 2], [-1.44, .055, .055, 0, 2], [-1.2, .085, .085, 0, 2], [0, .09, .09, 0, 2], [1.45, .09, .09, 0, 2], [1.55, .07, .07, 0, 2]], 14, 2), ...cross([[.07, -1.02, .3], [.27, -.84, .1]]), ...cross([[.07, .95, .56], [.36, 1.28, .24]])]); });
 
 // The fire behind the engine: a glowing disc that follows the throttle, and the long flame of the afterburner with its bright knots.
 const FIRE = new THREE.CylinderGeometry(1, .62, 1, 24, 1, true); FIRE.rotateX(Math.PI / 2); FIRE.translate(0, 0, .5);

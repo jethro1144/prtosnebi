@@ -15,5 +15,7 @@ All recordings are from freesound.org under Creative Commons 0 (public domain). 
 | [162445](https://freesound.org/s/162445/) | F/A-18 at power, US Navy video (jet engine, whistle of the turbine) | qubodup |
 | [147819](https://freesound.org/s/147819/) | F-18 fly-bys at an air base (roar of the afterburner) | Ears68 |
 | [205582](https://freesound.org/s/205582/) | A-10 gun runs (cannon of the jets) | qubodup |
+| [162368](https://freesound.org/s/162368/) | launch of a Hellfire missile, US military video | qubodup |
+| [162380](https://freesound.org/s/162380/) | start of a Tomahawk missile, US Navy video (the roar behind the launch) | qubodup |
 
-Downloaded but not used in the game: 162368, 162380 (qubodup), 675944 (craigsmith), 183656 (qubodup), 249146 (klangfabrik), 668071 (ajhartman42295), 339976 (ikbenraar).
+Downloaded but not used in the game: 675944 (craigsmith), 183656 (qubodup), 249146 (klangfabrik), 668071 (ajhartman42295), 339976 (ikbenraar).
