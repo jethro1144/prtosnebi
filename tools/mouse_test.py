@@ -1,13 +1,14 @@
 # Real mouse/keyboard test in a separate headless Chromium: file from disk, pointer lock, steering, firing, pause, resume.
 import pathlib, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 page_url = (pathlib.Path(__file__).parent.parent / 'dist' / 'index.html').resolve().as_uri()
 Q = "() => { const g = window.__fr, m = g.sim.me; return { state: g.state, lock: !!document.pointerLockElement, aim: m && [g.aim.x, g.aim.y, g.aim.z].map(v => +v.toFixed(3)), shots: m && m.shots, thr: m && +m.ctl.thr.toFixed(2), t: +g.sim.t.toFixed(1), fps: g.hud.fps, scale: g.scale, boost: m && +m.boost.toFixed(2), dry: m && m.dry, boosting: m && m.boosting, snd: !!(g.snd.m && g.snd.m.hit.length) } }"
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'])
     pg = b.new_page(viewport={'width': 1280, 'height': 720}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto(page_url); pg.wait_for_function('window.__fr && window.__fr.state === "menu"', timeout=60000)
+    pg.goto(page_url); enter(pg)
     print('gpu', pg.evaluate("() => { const g = __fr.renderer.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return x && g.getParameter(x.UNMASKED_RENDERER_WEBGL) }"), 'load ms', pg.evaluate('Math.round(__fr.load)'))
     pg.get_by_role('button', name='აფრინდი').click(); pg.wait_for_timeout(1500); print('start ', pg.evaluate(Q))
     pg.mouse.move(640, 360); pg.mouse.move(900, 360, steps=12); pg.wait_for_timeout(300); print('right ', pg.evaluate(Q))

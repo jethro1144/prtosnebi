@@ -1,6 +1,7 @@
 # Opens every screen in a separate headless Chromium, says what does not fit and takes pictures. Usage: ui_test.py <width> <height> [menu|more|fight]
 import json, pathlib, random, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; W, H, WHAT = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else 'all'; url = (here.parent / 'dist' / 'index.html').resolve().as_uri()
 # words that are cut or that leave the window, and pairs of lines that lie on each other
 BAD = """() => { const o = [], w = innerWidth, h = innerHeight, vis = (e) => e.getClientRects().length && e.checkVisibility(), all = [...document.querySelectorAll('.screen:not([hidden]) *, #top:not([hidden]) *, #fleet:not([hidden]) *')].filter(vis), say = (e) => e.tagName + (e.id ? '#' + e.id : '') + ' ' + e.textContent.trim().slice(0, 30);
@@ -10,11 +11,12 @@ random.seed(4); R = random.randint; log = [dict(d='2026-12-27T18:00', kind=rando
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); pg = b.new_page(viewport={'width': W, 'height': H}); errs = []; pg.set_default_timeout(6000)
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    def fresh(data, hash=''): pg.goto('about:blank'); pg.goto(url); pg.evaluate("(d) => { localStorage.prtosnebi = JSON.stringify(d); }", data); pg.goto('about:blank'); pg.goto(url + hash); pg.wait_for_function('window.__fr && window.__fr.state === "menu"', timeout=40000); pg.wait_for_timeout(900)
+    def fresh(data, hash='', door=True): pg.goto('about:blank'); pg.goto(url); pg.evaluate("(d) => { localStorage.prtosnebi = JSON.stringify(d); }", data); pg.goto('about:blank'); pg.goto(url + hash); door and enter(pg) or pg.wait_for_function('window.__fr && window.__fr.load'); pg.wait_for_timeout(900)
     def shot(n, wait=350): pg.wait_for_timeout(wait); s = pg.evaluate("() => { const e = document.querySelector('.screen:not([hidden])'); return e ? [e.id, e.scrollHeight, e.clientHeight] : ['fight', 0, 0] }"); print(n, s, 'SCROLLS' if s[1] > s[2] + 1 else '', pg.evaluate(BAD) or ''); pg.screenshot(path=str(here / 'shots' / f'u{H}-{n}.jpg'), type='jpeg', quality=84)
     btn = lambda n: pg.get_by_role('button', name=n, exact=True); nav = lambda n: pg.locator('#nav').get_by_role('button', name=n).click()
+    way = lambda k: pg.locator(f'#ways [value={k}]').click()
     if WHAT in ('all', 'menu'):
-        fresh({}); shot('solo'); nav('მატჩები'); shot('log-empty'); nav('ფრენა'); btn('მეგობრებთან').click(); shot('net'); btn('ოთახის შექმნა').click(); shot('noname'); btn('ერთ ქსელში (LAN)').click(); shot('lan'); pg.locator('#jets [value=paskunji]').click(); btn('მარტო').click(); shot('locked'); fresh({'xp': 100}, '#r=ABC234'); shot('invite')
+        fresh({}, door=False); shot('who'); pg.locator('#name').press('Enter'); shot('noname'); enter(pg); shot('solo'); nav('მატჩები'); shot('log-empty'); nav('ფრენა'); way('net'); shot('net'); way('lan'); shot('lan'); pg.locator('#jets [value=paskunji]').click(); way('solo'); shot('locked'); fresh({'xp': 100}, '#r=ABC234'); shot('invite')
     if WHAT in ('all', 'more'):
         fresh({'xp': 9000, 'name': 'დათო', 'log': log}); nav('ანგარი'); shot('paint'); pg.locator('#htabs button').nth(1).click(); shot('arms'); pg.locator('#htabs button').nth(2).click(); shot('level'); nav('მატჩები'); shot('log'); nav('პარამეტრები'); shot('opts')
         pg.evaluate("""() => { const m = { host: true, code: 'ABC234', lan: false, me: { id: 0 }, phase: 'lobby', cfg: { age: 'new', mode: 'teams', level: 'normal', bots: 4 }, players: ['გიორგი', 'Nika', 'ლაშა 2', 'თამარი', 'Data', 'ელენე', 'ირაკლი', 'Saba'].map((name, id) => ({ id, name, look: id, team: id % 2, gear: [0, 0, 0, 0, 0, id * 2 + 1] })) }; __fr.menu('room'); __fr.ui.room(m); }"""); shot('room')

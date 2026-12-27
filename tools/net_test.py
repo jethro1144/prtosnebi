@@ -1,6 +1,7 @@
 # Real pages in one headless Chromium play together. Usage: net_test.py link|lan|errors|duel|lock|room
 import os, pathlib, sys, time, threading, subprocess, http.server, functools
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; dist = here.parent / 'dist'; part = sys.argv[1]; T0 = time.time(); srv = None
 BASE = os.environ.get('BASE', '')  # e.g. the public page; empty: the local build
 class H(http.server.SimpleHTTPRequestHandler):
@@ -31,12 +32,11 @@ with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); bad = []
     def page(url, name, tag):
         c = b.new_context(viewport={'width': 1024, 'height': 640}); c.add_init_script("localStorage.setItem('prtosnebi', localStorage.getItem('prtosnebi') || JSON.stringify({gfx:'low'}))"); g = c.new_page(); g.set_default_timeout(15000); g.on('pageerror', lambda e: bad.append(tag + ' ' + str(e))); g.on('console', lambda m: bad.append(tag + ' ' + m.text) if m.type in ('error', 'warning') and 'GPU stall' not in m.text and 'favicon' not in m.text else None)
-        g.goto(url); g.wait_for_function('window.__fr && __fr.state === "menu"', timeout=40000); g.evaluate('() => { __fr.nolock = true; __fr.auto(); }')
-        if name is not None and g.locator('#name').is_visible(): g.locator('#name').fill(name)
+        g.goto(url); enter(g, name or 'ლაშა'); g.evaluate('() => { __fr.nolock = true; __fr.auto(); }')
         return g
     inroom = lambda g: g.wait_for_function("__fr.shown === 'room' || !document.querySelector('#err').hidden"); fight = lambda g: g.wait_for_function("__fr.state === 'play' && __fr.sim.me")
     if part in ('duel', 'lock', 'room'):
-        h = page(BASE, None, 'host'); h.get_by_role('button', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); g = page(link, 'გიორგი', 'g'); g.get_by_role('button', name='შესვლა').click(); inroom(g); h.wait_for_function('__fr.match.players.length === 2')
+        h = page(BASE, None, 'host'); h.get_by_role('button', name='მეგობრებთან').click(); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); g = page(link, 'გიორგი', 'g'); g.get_by_role('button', name='შესვლა').click(); inroom(g); h.wait_for_function('__fr.match.players.length === 2')
         if part == 'lock':
             for x in (h, g): x.evaluate('() => { __fr.nolock = false; __fr.auto(false); }')
             LOCK = "() => ({ shown: __fr.shown, state: __fr.state, lock: !!document.pointerLockElement, auto: __fr.sim.me && __fr.sim.me.auto })"
@@ -56,12 +56,12 @@ with sync_playwright() as p:
             h.get_by_role('button', name='კიდევ ერთხელ').click(); h.wait_for_timeout(1500); say('again', h.evaluate(INFO)['t'], g.evaluate(INFO)['t'], g.evaluate(INFO)['state'])
     elif part == 'errors':
         base = BASE; g = page(base + '#r=ZZZZZ2', 'ვინმე', 'g'); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('wrong code:', g.locator('#err').inner_text())
-        h = page(base, None, 'h'); h.get_by_role('button', name='მეგობრებთან').click(); h.locator('#name').fill('მასპინძელი'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('room', h.evaluate(INFO))
-        g.goto(link); g.reload(); g.wait_for_function('window.__fr && __fr.state === "menu"'); g.evaluate("() => { const f = window.JSON.stringify; JSON.stringify = (o, ...a) => f(o && o.k === 'hi' ? { ...o, v: 0 } : o, ...a); }"); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('old version:', g.locator('#err').inner_text())
+        h = page(base, 'მასპინძელი', 'h'); h.get_by_role('button', name='მეგობრებთან').click(); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('room', h.evaluate(INFO))
+        g.goto(link); g.reload(); enter(g); g.evaluate("() => { const f = window.JSON.stringify; JSON.stringify = (o, ...a) => f(o && o.k === 'hi' ? { ...o, v: 0 } : o, ...a); }"); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('old version:', g.locator('#err').inner_text())
         h.evaluate("() => { __fr.match.set({ bots: 0, mode: 'ffa' }); }"); h.get_by_role('button', name='დაწყება').click(); h.wait_for_timeout(200); say('alone:', h.locator('#rsay').inner_text(), h.evaluate(INFO)['shown'])
     else:
         if part == 'link':
-            h = page(BASE, None, 'host'); h.get_by_role('button', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('link', link)
+            h = page(BASE, None, 'host'); h.get_by_role('button', name='მეგობრებთან').click(); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('link', link)
             g1 = page(link, 'გიორგი', 'g1'); g1.get_by_role('button', name='შესვლა').click()
         else:
             link = f'http://localhost:{PORT}/'; h = page(link, 'ლაშა', 'host'); h.wait_for_timeout(400); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); say('address', h.locator('#room .rlink').inner_text()); g1 = page(link, 'გიორგი', 'g1'); g1.wait_for_timeout(600); g1.get_by_role('button', name='ოთახში შესვლა').click()

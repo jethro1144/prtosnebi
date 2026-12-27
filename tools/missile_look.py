@@ -1,6 +1,7 @@
 # Pictures of the homing missile in the real game: catching, launch, a missile that comes at me, flares. Usage: missile_look.py [part of the name]
 import pathlib, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; want = sys.argv[1] if len(sys.argv) > 1 else ''
 # planes stand where I put them: `put(q, ahead, side, up, heading)` in metres around me; the bot q flies straight
 JS = """() => { window.requestAnimationFrame = () => 0; __fr.nolock = true; const V = __fr.sim.me?.p.constructor || __fr.sim.planes[0].p.constructor; window.M = {
@@ -10,7 +11,7 @@ JS = """() => { window.requestAnimationFrame = () => 0; __fr.nolock = true; cons
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); pg = b.new_page(viewport={'width': 1600, 'height': 900}); errs = []; pg.set_default_timeout(40000)
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type in ('error', 'warning') and 'GPU stall' not in m.text else None)
-    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); pg.wait_for_function('window.__fr && window.__fr.state === "menu"'); pg.evaluate(JS)
+    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); enter(pg); pg.evaluate(JS)
     def shot(name, *js):
         if want and want not in name: return
         for j in js: print(name, pg.evaluate(j))

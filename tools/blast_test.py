@@ -1,10 +1,11 @@
 # The fuel tank goes up: pictures of the first two seconds, how soon the sound starts, how loud it is. Usage: blast_test.py look|sound
 import pathlib, sys, base64
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; part = sys.argv[1]
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required']); pg = b.new_page(viewport={'width': 960, 'height': 540}); errs = []; pg.set_default_timeout(40000); pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); pg.wait_for_function('window.__fr && window.__fr.state === "menu"'); pg.add_script_tag(path=str(here / 'pilot.js'))
+    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); enter(pg); pg.add_script_tag(path=str(here / 'pilot.js'))
     if part == 'look':
         pg.evaluate("""() => { window.requestAnimationFrame = () => 0; const f = __fr; Object.assign(f.opt, { level: 'easy', mode: 'ffa', bots: 1 }); f.play(); const s = f.sim, m = s.me, V = m.p.constructor; window.pic = [];
           window.scene1 = (why, who) => { const q = s.planes[1]; for (const p of [m, q]) { p.dead = p.gone = false; p.torn = ''; p.fix(); p.shield = 0; } m.p.set(0, 900, 0); m.v.set(0, 0, -120); m.q.identity(); m.ctl.aim.set(0, 0, -1); f.aim.set(0, 0, -1); f.run(.5); q.p.copy(m.p).add(new V(9, 5, -75)); q.v.set(6, 0, -122); q.q.copy(m.q); q.p0.copy(q.p); f.run(1 / 60); s.kill(who ? m : q, who ? q : m, why); };

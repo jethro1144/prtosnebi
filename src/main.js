@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import bin from './map.bin';
 import { World, inflate, unpack, SUN, MOUNT, clamp, lerp } from './world.js';
-import { Sim, aimPoint, fwd, follow, ahead } from './sim.js';
+import { Sim, aimPoint, fwd, follow, ahead, rank, TIME, CALL } from './sim.js';
 import { Match, VER } from './match.js';
 import { PeerLink, LanLink, newCode } from './link.js';
 import { ui, $, WHY } from './ui.js';
@@ -12,9 +12,11 @@ import { Craft, debris } from './craft.js';
 import { LiteCraft, plain, warm } from './lite-craft.js';
 import { GFX, pick, soft, inner, cardName, plainName, Pace } from './gfx.js';
 import { Plate } from './plate.js';
-import { Fx, Post } from './fx.js';
+import { SkyName } from './skyname.js';
+import { Tower } from './tower.js';
+import { Fx, Post, GOLD } from './fx.js';
 import { Rockets } from './rocket.js';
-import { threat, launch } from './missile.js';
+import { threat, launch, sees } from './missile.js';
 import { Hud, INK, wonBy, news } from './hud.js';
 import { KINDS, fits } from './planes.js';
 import { XP, TOP, SMOKES, levelOf, allowed, opens, tuned, cleanGear } from './gear.js';
@@ -29,10 +31,10 @@ if (store.get('age', 'new') === 'old') { opt.kind = 'merani'; store.set('kind', 
 if (!['ffa', 'coop', 'teams'].includes(opt.mode)) opt.mode = 'coop'; // the name of this mode changed after trial 2
 
 const canvas = $('#gl'), renderer = (() => { try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false }); } catch (e) { ui.broken('none'); throw e; } })(); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
-const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(68, 1, 1.2, 46000), post = new Post(renderer), hud = new Hud($('#hud')), snd = new Sound(); snd.vol = opt.vol;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(68, 1, 1.2, 46000), post = new Post(renderer), hud = new Hud($('#hud')), snd = new Sound(), tower = new Tower(snd); snd.vol = opt.vol;
 // the picture: chosen by the pilot, or by the name of the card and what the first seconds have shown (kept until the card changes)
 const card = cardName(renderer.getContext()), pace = new Pace(), chosen = () => { if (GFX[opt.gfx]) return opt.gfx; const a = store.get('auto', null); return a && a.n === card && GFX[a.g] ? a.g : pick(card); }; let G = chosen(); const lite = () => G === 'light';
-let world, land, fx, plate, rockets, env, sim, crafts = new Map(), state = 'load', acc = 0, last = 0, orbs = [], sunL, shake = 0, hurt = 0, zoom = 0, fov = 68, slow = 0, told = {}, match = null, robot = false, flew = -1e9;
+let world, land, fx, plate, skyName, rockets, env, sim, crafts = new Map(), state = 'load', acc = 0, last = 0, orbs = [], sunL, shake = 0, hurt = 0, zoom = 0, fov = 68, slow = 0, told = {}, match = null, robot = false, flew = -1e9;
 const aim = new V(0, 0, -1), up = new V(0, 1, 0), look = new V(0, 0, -1), S = { pos: new Map(), aimAt: new V(), noseAt: new V(), turn: 1.9, off: 0, sway: 0 }, keys = new Set();
 // is the key of this action held; A and D turn the plane too while nothing else uses them
 const on = (a) => keys.has(opt.keys[a]), spare = (c) => keys.has(c) && !Object.values(opt.keys).includes(c), keyOf = (a) => nameOf(opt.keys[a]);
@@ -45,7 +47,7 @@ function skyLight() {
 let simple; function dress() {
   const L = lite(); if (L) simple ||= { land: lightLand(land, renderer), rocket: plain('#dfe0db', .45, .25) }; else env ||= skyLight(); land.dress(L ? simple.land : null); rockets.dress(L ? simple.rocket : null, env); sunL.castShadow = !L; for (const p of crafts.keys()) body(p);
 }
-function quality(g, say) { if (g !== G) { G = g; if (land) dress(); ready(); } pace.reset(); resize(); if (say) { ui.say(say); hud.say(say, 3); } }
+function quality(g, say) { if (g !== G) { G = g; if (land) dress(); if (skyName) skyName.cold = true; ready(); } pace.reset(); resize(); if (say) { ui.say(say); hud.say(say, 3); } }
 // the full paint of the planes gets ready behind the menu: in the light mode both kinds, otherwise the kind that is not on the screen
 function ready() { if (!sim) return; const old = KINDS[kindNow()].era === 'old'; if (lite()) { warm(renderer, cam, scene, old).then(() => warm(renderer, cam, scene, !old)); return; } const c = new Craft(0, env, old ? 'elva' : 'merani'); renderer.compileAsync(c.o, cam, scene).catch(() => {}); }
 
@@ -53,13 +55,13 @@ const wait = () => new Promise((r) => setTimeout(r, 0)), step = async (s) => { $
 async function boot() {
   await step('რუკა'); const m = unpack(await inflate(bin)); world = new World(m.H, m.layers); await step('მთები და ტყე'); land = new Land(world, scene); await step('თვითმფრინავები');
   sunL = new THREE.DirectionalLight(new THREE.Color().setRGB(1, .817, .606), 3.5 * Math.PI); sunL.castShadow = true; const c = sunL.shadow.camera; c.left = c.bottom = -12; c.right = c.top = 12; c.near = 1; c.far = 80; sunL.shadow.mapSize.set(1024, 1024); sunL.shadow.normalBias = .06; sunL.shadow.bias = -.0004; scene.add(sunL, sunL.target);
-  plate = new Plate(scene); fx = new Fx(scene, land.puff); rockets = new Rockets(scene, fx); dress();
+  plate = new Plate(scene); skyName = new SkyName(scene); fx = new Fx(scene, land.puff); fx.tint(GOLD, new THREE.Color(1.9, 1.02, .2), 2); rockets = new Rockets(scene, fx); dress();
   for (const o of world.orbs) { const g = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { ...U, uC: { value: new THREE.Color(o.type === 'fix' ? '#39d26a' : '#ffb52e') } }, vertexShader: 'out vec3 vN,vP;void main(){vN=normalize(mat3(modelMatrix)*position);vec4 p=modelMatrix*vec4(position,1.);vP=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: `out highp vec4 O;in vec3 vN,vP;uniform vec3 uC;uniform float uTime;void main(){vec3 v=normalize(cameraPosition-vP);float f=1.-abs(dot(v,normalize(vN)));float b=smoothstep(.86,1.,sin(vN.y*9.-uTime*3.));float a=pow(f,2.2)*.9+b*.18+.05;O=vec4(uC*a*2.1,a*.35);}` })); g.position.set(o.x, o.y, o.z); g.scale.setScalar(26); g.renderOrder = 11; scene.add(g); orbs.push([o, g]); }
-  await step('განათება'); await ui.boot(); menu(); resize(); frame(performance.now(), true); await wait(); $('#load').hidden = true; window.__fr.load = performance.now() - t0; requestAnimationFrame(loop);
+  await step('განათება'); await ui.boot(); menu('who'); resize(); frame(performance.now(), true); await wait(); $('#load').hidden = true; window.__fr.load = performance.now() - t0; requestAnimationFrame(loop);
   if (soft(card)) ui.slow(); setTimeout(ready, 400); // so that choosing the other kind of plane does not stop the picture
 }
 // puts a fight on the screen: the planes of the rules get their bodies
-function stage(s) { bank(false); s.base = { k: s.me?.kills || 0, a: s.me?.assists || 0, d: s.me?.deaths || 0, t: s.t, lost: { gun: 0, mis: 0, ram: 0, ground: 0 }, gun: [0, 0, 0, 0, 0, 0, 0], hands: [0, 0, 0], from: [0, 0, 0, 0], miss: [0, 0, 0], sent: 0, fla: 0 }; document.body.classList.toggle('old', s.age === 'old'); for (const [, c] of crafts) scene.remove(c.o); crafts.clear(); S.pos.clear(); sim = s; fx.me = s.me; for (const p of s.planes) body(p); acc = 0; slow = 0; hud.feed = []; hud.hurtDir = []; hud.cur = null; told = {}; rockets.clear(); }
+function stage(s) { bank(false); if (state !== 'menu' || !sim?.over) tower.hush(); s.base = { k: s.me?.kills || 0, a: s.me?.assists || 0, d: s.me?.deaths || 0, t: s.t, lost: { gun: 0, mis: 0, ram: 0, ground: 0 }, gun: [0, 0, 0, 0, 0, 0, 0], hands: [0, 0, 0], from: [0, 0, 0, 0], miss: [0, 0, 0], sent: 0, fla: 0 }; document.body.classList.toggle('old', s.age === 'old'); for (const [, c] of crafts) scene.remove(c.o); crafts.clear(); S.pos.clear(); sim = s; fx.me = s.me; for (const p of s.planes) body(p); acc = 0; slow = 0; hud.feed = []; hud.hurtDir = []; hud.cur = null; told = {}; rockets.clear(); skyName.hide(); fx.cut(GOLD); S.gold = null; }
 function body(p) { const was = crafts.get(p); if (was) scene.remove(was.o); const c = lite() ? new LiteCraft(p.look, null, p.spec.id, p.gear) : new Craft(p.look, env, p.spec.id, p.gear), smoke = SMOKES[p.gear[4]][2]; for (const s of [0, 1]) fx.tint(p.id * 2 + s, smoke, p.gear[4] > 0); crafts.set(p, c); if (!S.pos.has(p)) S.pos.set(p, new V().copy(p.p)); scene.add(c.o); fx.cut(p.id * 2); fx.cut(p.id * 2 + 1); }
 const begin = (o) => stage(new Sim(world, { ...o, seed: Math.random() * 1e9 | 0 }));
 const ageNow = () => match ? match.cfg.age : KINDS[kindNow()].era; // alone the plane tells the age: the P-51 fights against P-51s
@@ -89,8 +91,8 @@ function choose(k, v) {
 function display(dt) { const p = sim.planes[0], t = S.hz = (S.hz || 0) + dt, an = t * .04, c = Math.cos(an), s = Math.sin(an); for (const q of sim.planes) if (q !== p) q.dead = q.gone = true; sim.shots.length = sim.mis.length = sim.fla.length = sim.ev.length = 0; p.dead = p.gone = false; p.torn = ''; p.fire = 0; p.boosting = false; p.ctl.thr = .7; p.g = 1; p.p.set(MOUNT.x + c * 1950, 720 + Math.sin(t * .7) * .8, MOUNT.z + s * 1950); // around the mountain
   p.v.set(-s * 68, 0, c * 68); p.w.set(Math.sin(t * .9) * .3, 0, Math.cos(t * .8) * .5); p.q.setFromAxisAngle(UP, Math.atan2(s, -c)).multiply(q1.setFromAxisAngle(v1.set(0, 0, 1), Math.sin(t * .8) * .1)); p.p0.copy(p.p); p.q0.copy(p.q); acc = 0; }
 function fly(s) { const p = sim.me; aim.copy(p.ctl.aim); up.set(0, 1, 0); look.copy(aim); state = 'play'; show(''); lock(); hud.say(s, 3); }
-function play() { snd.start(); begin({ mode: opt.mode, level: opt.level, bots: opt.bots, look: opt.look, gear: gearNow(), age: ageNow(), kind: kindNow() }); fly(GOAL[sim.mode](sim.goal)); }
-const GOAL = { ffa: (n) => `ყველა ყველას წინააღმდეგ: ჩამოაგდე ${n}`, coop: (n) => `ბოტების წინააღმდეგ: ჩამოაგდეთ ${n}`, teams: (n) => `გუნდი გუნდზე: ჩამოაგდეთ ${n}` };
+function play() { snd.start(); begin({ mode: opt.mode, level: opt.level, bots: opt.bots, name: opt.name || 'მფრინავი', look: opt.look, gear: gearNow(), age: ageNow(), kind: kindNow() }); fly(GOAL[sim.mode](sim.goal)); }
+const GOAL = { ffa: () => `Deathmatch: ვინ ჩამოაგდებს ყველაზე მეტს ${TIME / 60} წუთში`, coop: (n) => `ბოტების წინააღმდეგ: ჩამოაგდეთ ${n}`, teams: (n) => `გუნდი გუნდზე: ჩამოაგდეთ ${n}` };
 // Esc stops a fight against bots; a fight with friends goes on and the plane flies by itself meanwhile
 // The brake is Ctrl and the nose goes down with W, and Ctrl + W closes a tab. In full screen the browser gives such keys to the game; where it does not, it asks before it closes.
 const whole = () => document.fullscreenElement, hold = () => { try { navigator.keyboard?.lock?.([...new Set([...Object.values(opt.keys), 'KeyW', 'KeyA', 'KeyD', 'Escape'])].filter((c) => /^(Key|Digit|Escape)/.test(c)))?.catch?.(() => {}); } catch {} };
@@ -112,8 +114,8 @@ function leave() { const m = match; match = null; m?.leave(); menu(); }
 const lock = () => { if (window.__fr.nolock) return; try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); r?.catch?.(() => canvas.requestPointerLock()?.catch?.(() => {})); } catch { canvas.requestPointerLock?.(); } };
 let shown = ''; const show = (id) => { const moved = id !== shown; shown = id; for (const e of document.querySelectorAll('.screen')) e.hidden = e.id !== id; const B = document.body; B.dataset.screen = id; B.classList.toggle('flying', id === ''); $('#top').hidden = !(state === 'menu' && id !== 'wait' || id === 'over'); $('#fleet').hidden = !['menu', 'hangar', 'room'].includes(id); if (moved) document.activeElement?.blur?.(); };
 function finish() {
-  const L = [...sim.planes].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id), me = sim.me, T = sim.mode !== 'ffa', mine = sim.points(me.team), other = sim.points(1 - me.team); won = T ? mine > other : L[0] === me, even = T && mine === other, B = bank(true, won) || { g: entry(true, won), log: store.get('log', []) };
-  state = 'over'; show('over'); ui.over(match, { ...B, title: even ? 'ფრე' : won ? 'გაიმარჯვე' : 'დამარცხდი', by: T || won ? '' : wonBy(L[0]), T, L, me, mine, other }); document.exitPointerLock?.();
+  const L = [...sim.planes].sort(rank), me = sim.me, T = sim.mode !== 'ffa', mine = sim.points(me.team), other = sim.points(1 - me.team); won = T ? mine > other : L[0] === me && me.kills > 0, even = T ? mine === other : !L[0].kills, B = bank(true, won) || { g: entry(true, won), log: store.get('log', []) };
+  state = 'over'; skyName.hide(); show('over'); ui.over(match, { ...B, title: even ? 'ფრე' : won ? 'გაიმარჯვე' : 'დამარცხდი', by: T || won || even ? '' : wonBy(L[0]), T, L, me, mine, other }); document.exitPointerLock?.();
 }
 
 function resize() { renderer.setPixelRatio(1); const [w, h] = inner(G, innerWidth, innerHeight, devicePixelRatio, pace.scale); renderer.setSize(w, h, false); post.size(w, h, GFX[G].msaa, lite()); cam.aspect = innerWidth / Math.max(1, innerHeight); S.u = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; hud.dense = lite() ? 1 : 1.5; hud.size(); }
@@ -121,7 +123,7 @@ addEventListener('resize', () => resize());
 addEventListener('mousemove', (e) => { if (state !== 'play' || !sim.me) return; const s = .00115 * opt.sens * lerp(1, opt.zsens, zoom) * (cam.fov / 68), dx = clamp(e.movementX, -300, 300) * s, dy = clamp(e.movementY, -300, 300) * s * (opt.inv ? -1 : 1); v1.crossVectors(aim, up).normalize(); aim.applyQuaternion(q1.setFromAxisAngle(up, -dx)).applyQuaternion(q1.setFromAxisAngle(v1, -dy)).normalize(); up.crossVectors(v1, aim).normalize(); told.aim = (told.aim || 0) + Math.hypot(dx, dy); });
 addEventListener('mousedown', (e) => { if (state !== 'play') return; if (document.pointerLockElement !== canvas) lock(); if (e.button > 2) e.preventDefault(); keys.add(codeOf(e)); press(codeOf(e)); }); addEventListener('mouseup', (e) => { if (e.button > 2 && state === 'play') e.preventDefault(); keys.delete('Mouse' + e.button); }); addEventListener('mousemove', (e) => { if (state === 'menu' && e.buttons & 1 && (e.target === canvas || e.target === hud.cv)) { S.off -= e.movementX * .008; S.held = 1.5; } }); addEventListener('contextmenu', (e) => { if (state !== 'menu') e.preventDefault(); });
 addEventListener('keydown', (e) => { if (e.code === 'F3') { opt.fps = !opt.fps; store.set('fps', opt.fps); apply(); e.preventDefault(); } const c = codeOf(e); if (e.ctrlKey && lately() || c === 'Escape' && whole()) e.preventDefault(); if (state === 'play') { keys.add(c); if (!/^(F\d|Escape)/.test(c) && !e.metaKey) e.preventDefault(); if (c === 'Escape') pause(); if (!e.repeat) press(c); }
-  else if (c === 'Escape') { if (state === 'pause') shown === 'opts' ? nav('pause') : resume(); else if (state === 'menu' && ['hangar', 'log', 'opts'].includes(shown)) nav('menu'); else if (whole()) document.exitFullscreen(); }
+  else if (c === 'Escape') { if (state === 'pause') shown === 'opts' ? nav('pause') : resume(); else if (state === 'menu' && (['hangar', 'log', 'opts'].includes(shown) || shown === 'who' && opt.name)) nav('menu'); else if (whole()) document.exitFullscreen(); }
   else if ((c === 'ArrowLeft' || c === 'ArrowRight') && state === 'menu' && ['menu', 'hangar', 'room'].includes(shown) && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); ui.step(c === 'ArrowLeft' ? -1 : 1); }
   else if (c === 'Enter' && !e.repeat && !/^(BUTTON|INPUT|A|SUMMARY)$/.test(document.activeElement?.tagName || '')) { const b = [...document.querySelectorAll('.screen:not([hidden]) .go')].find((x) => !x.hidden && !x.disabled && x.offsetParent !== null); if (b) { e.preventDefault(); b.click(); } } });
 addEventListener('keyup', (e) => keys.delete(codeOf(e))); addEventListener('blur', () => keys.clear()); addEventListener('wheel', (e) => { if (e.ctrlKey && lately()) e.preventDefault(); }, { passive: false });
@@ -160,8 +162,20 @@ function events() {
     case 'kill': { if (e.p === me && me) sim.base.lost[e.why === 'ram' ? 'ram' : !e.by ? 'ground' : e.w === 'mis' ? 'mis' : 'gun']++; const c = crafts.get(e.p), TANKS = e.p.spec.at.tanks; if (e.late) { /* already back in the air: only the news */ } else if (TANKS[e.why]) { const d = debris(c, e.why); if (d) fx.drop(d, e.p); bang(new V(...TANKS[e.why]).applyQuaternion(e.p.q).add(e.p.p), e.p.v, e.p, true); } else if (e.why !== 'ground') for (const k of Object.keys(TANKS)) if (e.p.torn !== k) fx.drop(debris(c, k), e.p); if (state !== 'menu') { hud.feed.push({ t: performance.now(), s: news(e, me), c: e.by === me ? INK.gold : e.p === me ? '#ff8a97' : INK.ivory }); if (e.by && e.by === me && e.p !== me) { hud.killT = .9; hud.hitT = .5; hud.say(`ჩამოაგდე ${e.p.name}`, 2.4, INK.gold); snd.play('win', .4); } else if (e.help === me) hud.say(`დაეხმარე: ${e.p.name}`, 1.8); if (e.p === me) { shake = 1.9; hurt = .9; } } break; }
     case 'boom': { bang(e.at, e.v, e.p, e.air, e.air ? 1 : .84); if (e.at.y < 6 && world.h(e.at.x, e.at.z) <= 0) for (let i = 0; i < 14; i++) fx.add({ x: e.at.x, y: 1, z: e.at.z, vx: (Math.random() - .5) * 26, vy: 18 + Math.random() * 26, vz: (Math.random() - .5) * 26, s: 2.4, gs: 7, life: 1 + Math.random() * .8, r: .8, g: .87, b: .92, a: .7, up: -24, drag: .4 }); break; }
     case 'orb': if (e.p === me) { snd.play('orb', .7); hud.say(e.o.type === 'fix' ? 'შეკეთებულია' : 'აჩქარება სავსეა', 1.6, e.o.type === 'fix' ? INK.leaf : INK.gold); } break;
-    case 'spawn': { fx.cut(e.p.id * 2); fx.cut(e.p.id * 2 + 1); S.pos.get(e.p)?.copy(e.p.p); if (e.p === me) { aim.copy(e.p.ctl.aim); up.set(0, 1, 0); look.copy(aim); } break; } case 'over': slow = match ? 3 : 2.6; break;
+    case 'spawn': { fx.cut(e.p.id * 2); fx.cut(e.p.id * 2 + 1); S.pos.get(e.p)?.copy(e.p.p); if (e.p === me) { aim.copy(e.p.ctl.aim); up.set(0, 1, 0); look.copy(aim); } break; } case 'over': slow = match ? 3 : 2.6; if (sim.mode === 'ffa' && state !== 'menu') announce(sim.ace, true); break;
+    // the best one of a deathmatch: a new one, and every two minutes the tower tells everybody who it is
+    case 'ace': if (state === 'menu' || !me) break; if (e.p === me) { hud.say('შენ ხარ Ace Player: ახლა ყველა შენზე ნადირობს', 3.2, INK.gold); snd.play('orb', .5); } else hud.feed.push({ t: performance.now(), s: `Ace Player: ${e.p.name}`, c: INK.gold }); break;
+    case 'call': if (state !== 'menu' && me) announce(e.p, false); break;
   } sim.ev.length = 0;
+}
+// the call of the tower: heard where the computer has a voice, always seen: the name in the sky and one line under the score
+function announce(p, end) {
+  if (document.hidden || end && !p) return; const left = Math.round((TIME - sim.t) / 60), n = Math.round(sim.t / CALL); tower.say(p?.name || '', p?.kills || 0, { n, left, end }); hud.radio = { t: 8, s: !p ? 'დისპეჩერი: Ace Player ჯერ არ არის' : end ? `დისპეჩერი: გამარჯვებული ${p === sim.me ? 'ხარ შენ' : `არის ${p.name}`}, ${p.kills} ჩამოგდება` : `დისპეჩერი: Ace Player არის ${p.name}, ${p.kills} ჩამოგდება` }; if (p) skyName.show(p.name, cam, (a, b) => sees(world, a, b));
+}
+// the ace pulls a golden ribbon that is seen from afar; the pilot's own would only stand in the way
+function golden(dt) {
+  if (sim.mode === 'ffa') skyName.learn(sim.planes); const A = sim.ace, on = A && A !== sim.me && !A.dead && !A.gone; if (!on || S.gold !== A || S.goldLife !== A.life) { fx.cut(GOLD); S.gold = on ? A : null; S.goldLife = A?.life; if (!on) return; } fx.trail(GOLD, v1.set(0, .3, A.spec.at.tip[2] + 4).applyQuaternion(crafts.get(A).o.quaternion).add(S.pos.get(A)), .8, dt);
+  if (skyName.name !== A.name && sim.t % CALL > CALL - 6) skyName.ready(A.name);
 }
 function hints(p) { let h = ''; if (sim.t - told.t < 45 && !p.dead) { const n = sim.planes.some((q) => q.team !== p.team && !q.dead && q.p.distanceTo(p.p) < 1.05 * p.spec.sight); if ((told.aim || 0) < 1.2) h = 'მაუსით აჩვენე, საით გაფრინდეს'; else if (!told.fire) h = n ? 'დაუმიზნე ყვითელ ნიშანს: იქ იქნება მტერი, როცა ტყვია მიაღწევს' : 'მიფრინდი წითელ ჩარჩოსთან: იქ მტერია'; else if (!told.boost && sim.t - told.t > 16) h = `${keyOf('boost')} აჩქარებს, ${keyOf('zoom')} აახლოებს`; else if (sim.t - told.t > 24 && !(told.pull && told.brake)) h = !told.pull ? `${keyOf('up')} ცხვირს ზევით სწევს, ${keyOf('down')} ქვევით ხრის` : `${keyOf('brake')} ამუხრუჭებს: მტერი წინ გაგისწრებს`; } if (!h && p.spec.mis && !p.dead && !told.mis && sim.t - told.t < 120 && !hud.threat) h = p.lk >= 1 ? `${keyOf('mis')} უშვებს რაკეტას` : p.sk && p.lk > .1 ? 'დაიჭირე მტერი შუაში, სანამ ჩარჩო გაწითლდება' : ''; hud.hint = h; }
 // who is heard shooting: the pilot and the three nearest others; and enemy bullets that pass close by
@@ -189,7 +203,7 @@ function tick(dt) {
 function frame(now, still) {
   const raw = still ? 1 / 60 : clamp((now - last) / 1000, 0, match ? .3 : .1), dt = raw; last = now; const run = tick(dt), me = sim.me;
   const al = acc / STEP; for (const p of sim.planes) { const c = crafts.get(p), P = S.pos.get(p); P.lerpVectors(p.p0, p.p, al); c.set(p, run ? dt : 0, P, q1.slerpQuaternions(p.q0, p.q, al)); c.look?.(100 * T68 / (Math.max(1, P.distanceTo(cam.position)) * Math.tan(cam.fov * Math.PI / 360)), state === 'menu'); c.o.scale.setScalar(p === me || state === 'menu' ? 1 : 1 + clamp((P.distanceTo(cam.position) - 60) / 140) * .3 + clamp((P.distanceTo(cam.position) - 220) / 900) * 1.35); } // far planes are drawn a little larger, so the eye can follow them
-  const F = camera(run ? dt : 0); if (run) { events(); trails(dt); } rockets.update(run ? dt : 0, sim, al, cam); fx.update(run ? dt : 0, cam, sim.shots, me && !me.dead ? me.v : v1.set(0, 0, 0), innerHeight); for (const [o, g] of orbs) g.visible = o.t <= 0 && state !== 'menu'; if (me) { fwd(crafts.get(me).o.quaternion, v1); S.noseAt.copy(S.pos.get(me)).addScaledVector(v1, S.dist || 650); if (me.auto) S.aimAt.copy(cam.position).addScaledVector(aim, 650); me.warn = me.dead ? 0 : ahead(world, me); }
+  const F = camera(run ? dt : 0); if (run) { events(); trails(dt); if (state !== 'menu') golden(dt); skyName.update(dt, cam); } rockets.update(run ? dt : 0, sim, al, cam); fx.update(run ? dt : 0, cam, sim.shots, me && !me.dead ? me.v : v1.set(0, 0, 0), innerHeight); for (const [o, g] of orbs) g.visible = o.t <= 0 && state !== 'menu'; if (me) { fwd(crafts.get(me).o.quaternion, v1); S.noseAt.copy(S.pos.get(me)).addScaledVector(v1, S.dist || 650); if (me.auto) S.aimAt.copy(cam.position).addScaledVector(aim, 650); me.warn = me.dead ? 0 : ahead(world, me); }
   U.uPl.value.copy(F); sunL.target.position.copy(F); sunL.position.copy(F).add(v1.set(...SUN).multiplyScalar(40)); land.update(cam, GFX[G].far, GFX[G].wood); const fu = post.fin.uniforms; hurt *= Math.exp(-dt * 1.7); fu.uHurt.value = hurt * .5; fu.uGrey.value += ((me?.dead ? .55 : 0) - fu.uGrey.value) * .06; fu.uMist.value += ((world.inCloud(cam.position) ? .55 : 0) - fu.uMist.value) * .07; fu.uShade.value = state === 'play' ? 0 : 1;
   renderer.info.reset(); post.render(scene, cam);
   if (state === 'play') { flew = performance.now(); told.t ??= sim.t; hints(me); hud.table = keys.has('Tab'); hud.draw(sim, cam, S, dt); } else if (state === 'over' || state === 'pause') hud.clear(); if (sim.over && me && state !== 'over' && (match || state === 'play') && (slow -= dt) < 0) finish();
@@ -209,5 +223,5 @@ const SIZE = { small: .85, mid: 1, big: 1.2 }, apply = () => { snd.levels(opt); 
 ui.init({ opt, set(k, v) { opt[k] = v; store.set(k, v); if (k === 'look') { paint(); match?.wear({ look: v }); } if (k === 'age' && state === 'menu' && !match) menu(shown); if (['vol', 'vEng', 'vGun', 'vWarn', 'hud', 'cb', 'fps'].includes(k)) apply(); if (k === 'gfx') { if (v === 'auto') store.set('auto', null); quality(chosen()); } }, get card() { return { name: plainName(card), soft: soft(card), now: G }; }, play, resume, leave, nav, get match() { return match; },
   create() { const c = newCode(); room(new PeerLink(c), true, c); }, join(code) { room(new PeerLink(code), false, code); }, lan(host) { room(new LanLink(), host, ''); }, menu: () => match ? leave() : menu(), choose, get log() { return store.get('log', []); }, get level() { return level(); }, get kind() { return kindNow(); }, learn(xp) { if (xp <= opt.xp) return false; opt.xp = xp; store.set('xp', xp); match?.wear({ gear: gearNow() }); return true; }, rematch() { if (!match) play(); else if (match.host) { const e = match.start(); if (e) { match.lobby(); ui.say('დაამატე ბოტი ან დაელოდე მეგობარს'); } } }, toRoom() { match?.lobby(); } });
 addEventListener('pagehide', () => { bank(false); match?.leave(); });
-window.__fr = { ui, aimPoint, launch, nav, choose, auto(v = true) { robot = v; const m = sim.me; if (m) sim.wake(m); }, get match() { return match; }, get shown() { return shown; }, crafts, get fx() { return fx; }, get sim() { return sim; }, get state() { return state; }, get scale() { return pace.scale; }, get gfx() { return G; }, card, quality, cam, renderer, land: () => land, opt, aim, keys, play, menu, S, post, hud, snd, run(sec, fps = 60) { let n = Math.round(sec * fps); while (n--) { last = 0; frame(1000 / fps); } last = performance.now(); }, frame, resize, setScale(s) { pace.scale = s; resize(); } };
+window.__fr = { ui, tower, announce, get sky() { return skyName; }, aimPoint, launch, nav, choose, auto(v = true) { robot = v; const m = sim.me; if (m) sim.wake(m); }, get match() { return match; }, get shown() { return shown; }, crafts, get fx() { return fx; }, get sim() { return sim; }, get state() { return state; }, get scale() { return pace.scale; }, get gfx() { return G; }, card, quality, cam, renderer, land: () => land, opt, aim, keys, play, menu, S, post, hud, snd, run(sec, fps = 60) { let n = Math.round(sec * fps); while (n--) { last = 0; frame(1000 / fps); } last = performance.now(); }, frame, resize, setScale(s) { pace.scale = s; resize(); } };
 boot().catch((e) => { console.error(e); $('#load b').textContent = 'თამაში ვერ ჩაირთო: ' + (e.message || e); });

@@ -1,6 +1,7 @@
 # Ctrl is the brake and W lowers the nose, and Ctrl + W closes a tab: does the fight open in full screen, do the keys reach the game there, does the page ask before it closes without it?
 import pathlib
 from playwright.sync_api import sync_playwright
+from door import enter
 url = (pathlib.Path(__file__).parent.parent / 'dist' / 'index.html').resolve().as_uri(); bad = []
 def check(what, got, want):
     ok = got == want; print('ok ' if ok else 'BAD', what, got if ok else f'{got} instead of {want}'); ok or bad.append(what)
@@ -9,7 +10,7 @@ with sync_playwright() as p:
     for full in (True, False):
         c = b.new_context(viewport={'width': 1280, 'height': 720}); c.add_init_script("if (navigator.keyboard) { const f = navigator.keyboard.lock.bind(navigator.keyboard); window.locks = []; navigator.keyboard.lock = (k) => f(k).then(() => { locks.push(k); }); }" + ('' if full else "localStorage.prtosnebi ??= JSON.stringify({ full: false });")); pg = c.new_page(); errs = []; asked = []
         pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None); pg.on('dialog', lambda d: (asked.append(d.type), d.dismiss()))
-        Q = pg.evaluate; S = "[__fr.state, __fr.shown, !!document.fullscreenElement, !!document.pointerLockElement]"; print('full screen', full); pg.goto(url); pg.wait_for_function('window.__fr && window.__fr.state === "menu"', timeout=40000)
+        Q = pg.evaluate; S = "[__fr.state, __fr.shown, !!document.fullscreenElement, !!document.pointerLockElement]"; print('full screen', full); pg.goto(url); enter(pg)
         pg.locator('#go').click(); pg.wait_for_timeout(900); check('the fight', Q(S), ['play', '', full, True])
         if full: check('the browser gives the game W, S and Esc', Q("['KeyW', 'KeyS', 'Escape'].every((k) => locks.at(-1).includes(k)) && !locks.at(-1).includes('Tab')"), True)
         Q("() => { window.seen = []; addEventListener('keydown', (e) => seen.push([e.code, e.ctrlKey, e.defaultPrevented])); }"); pg.keyboard.down('Control'); pg.keyboard.down('w'); pg.wait_for_timeout(300); check('Ctrl + W: brake and nose down', Q("[__fr.sim.me.ctl.brake, __fr.sim.me.ctl.push, __fr.sim.me.ctl.pull]"), [True, True, False]); pg.keyboard.up('w'); pg.keyboard.down('s'); pg.wait_for_timeout(200); check('Ctrl + S: brake and nose up', Q("[__fr.sim.me.ctl.brake, __fr.sim.me.ctl.push, __fr.sim.me.ctl.pull]"), [True, False, True]); pg.keyboard.up('s')

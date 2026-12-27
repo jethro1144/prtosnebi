@@ -9,11 +9,13 @@ const a = new V(), b = new V(), c = new V(), f = new V(), n = new V(), UP = new 
 function round(p, s, out) { const x = p.p.x - MOUNT.x, z = p.p.z - MOUNT.z, k = Math.atan2(z, x) + s * .62, r = clamp(MOUNT.r + 120 - p.p.y * .42, 760, 1500); return out.set(MOUNT.x + Math.cos(k) * r, clamp(p.p.y, 260, 760), MOUNT.z + Math.sin(k) * r).sub(p.p).normalize(); }
 // which way round leads away from q (or, with -1, towards it)
 const away = (p, q) => (p.p.x - MOUNT.x) * (q.z - MOUNT.z) - (p.p.z - MOUNT.z) * (q.x - MOUNT.x) > 0 ? -1 : 1;
+// the ace of a deathmatch is worth a longer way: so many metres farther
+const HUNT = 450;
 const near = (p, m) => Math.hypot(p.p.x - MOUNT.x, p.p.z - MOUNT.z) < m;
 export function think(sim, p, dt) {
   const A = p.ai, K = p.ctl, S = sim.level, W = sim.world, v = p.speed, far = p.spec.sight / 1050, sep = p.spec.sep; fwd(p.q, f); A.next -= dt; K.roll = 0; K.fire = K.mis = K.flare = K.boost = K.brake = K.hard = false; K.thr = 1;
   if (A.next <= 0) { // choose a target
-    A.next = .5 + sim.R() * .4; let best = null, bs = 1e9; for (const q of sim.planes) { if (q === p || q.dead || q.team === p.team || q.shield > .5) continue; const r = a.copy(q.p).sub(p.p).length(); if (q.cloud && r > 260 && q !== A.tgt || q.cloud && r > 420) continue; let s = r + 750 * a.angleTo(f) / Math.PI + (q === A.tgt ? -350 : 0) + (p.last === q && p.sinceHit < 4 ? -600 : 0) + Math.max(0, q.p.y - 1100) * .8; for (const o of sim.planes) if (o !== p && !o.dead && o.ai.tgt === q) s += sim.mode === 'coop' ? 0 : 700; if (s < bs) { bs = s; best = q; } }
+    A.next = .5 + sim.R() * .4; let best = null, bs = 1e9; for (const q of sim.planes) { if (q === p || q.dead || q.team === p.team || q.shield > .5) continue; const r = a.copy(q.p).sub(p.p).length(); if (q.cloud && r > 260 && q !== A.tgt || q.cloud && r > 420) continue; let s = r + 750 * a.angleTo(f) / Math.PI + (q === A.tgt ? -350 : 0) + (p.last === q && p.sinceHit < 4 ? -600 : 0) + Math.max(0, q.p.y - 1100) * .8 - (q === sim.ace ? HUNT : 0); for (const o of sim.planes) if (o !== p && !o.dead && o.ai.tgt === q) s += sim.mode === 'coop' ? 0 : 700; if (s < bs) { bs = s; best = q; } }
     A.blind = !!best && !sees(W, p.p, best.p);
     if (sim.mode === 'coop' && best && !p.human) { const o = sim.planes.filter((x) => x.ai.tgt === best && !x.dead && x !== p && x.ai.mode === 'hunt').length; A.wait = o >= 2 && bs > 700; } A.tgt = best;
   }

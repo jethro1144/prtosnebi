@@ -1,12 +1,13 @@
 # The new screens with a real mouse and keyboard: keys are changed and work in the fight, loudness and view are kept, the task of the day pays once, results, my fights. Usage: flow_test.py keys|day
 import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; url = (here.parent / os.environ.get('PAGE', 'dist') / 'index.html').resolve().as_uri(); bad = []; part = sys.argv[1]
 def check(name, a, b): print('ok ' if a == b else 'BAD', name, a if a == b else f'{a} instead of {b}'); a == b or bad.append(name)
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); c = b.new_context(viewport={'width': 1366, 'height': 700}, permissions=['clipboard-read', 'clipboard-write']); pg = c.new_page(); errs = []; pg.set_default_timeout(6000)
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text[:300]) if m.type in ('error', 'warning') else None)
-    Q = pg.evaluate; stored = lambda k: Q(f"(JSON.parse(localStorage.prtosnebi || '{{}}')['{k}']) ?? null"); nav = lambda i: pg.locator('#nav button').nth(i).click(); ready = lambda: pg.wait_for_function('window.__fr && window.__fr.state === "menu"', timeout=40000); key = lambda a: pg.locator(f'#okeys [data-a={a}]')
+    Q = pg.evaluate; stored = lambda k: Q(f"(JSON.parse(localStorage.prtosnebi || '{{}}')['{k}']) ?? null"); nav = lambda i: pg.locator('#nav button').nth(i).click(); ready = lambda: enter(pg); key = lambda a: pg.locator(f'#okeys [data-a={a}]')
     if part == 'keys':
         pg.goto(url); ready(); nav(3); check('settings are open', Q('__fr.shown'), 'opts'); key('mis').click(); pg.keyboard.press('g'); check('a new key', [stored('keys')['mis'], key('mis').inner_text()], ['KeyG', 'G'])
         key('flare').click(); pg.keyboard.press('q'); check('a taken key changes places', [stored('keys')['flare'], stored('keys')['left'], pg.locator('#oksay').inner_text()], ['KeyQ', 'KeyF', 'სითბური მახე: Q. გადახრა მარცხნივ გადავიდა ღილაკზე F.']); key('boost').click(); pg.keyboard.press('Escape'); check('Esc leaves it as it was', [stored('keys')['boost'], Q('__fr.shown')], ['ShiftLeft', 'opts'])

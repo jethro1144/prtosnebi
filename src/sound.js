@@ -23,7 +23,12 @@ export class Sound {
     this.e = engine(); this.e.g.connect(out); this.f = engine(); this.fp = c.createStereoPanner(); this.f.g.connect(this.fp).connect(out); const bn = loop(this.b.burn); this.bg = G(); bn.connect(this.bg).connect(out); const w = loop(this.b.noise); this.wf = F('bandpass', 700, .5); this.wg = G(); w.connect(this.wf).connect(this.wg).connect(out);
   }
   // four loudness settings: all, engine and wind, weapons and explosions, signals
-  levels({ vol, vEng, vGun, vWarn }) { this.L = { vol, vEng, vGun, vWarn }; if (this.out) for (const [g, v] of [[this.out, vEng], [this.hard, vGun], [this.tone, vWarn], [this.chime, vWarn]]) g.gain.setTargetAtTime(vol * v, this.c.currentTime, .05); }
+  levels({ vol, vEng, vGun, vWarn }) { this.L = { vol, vEng, vGun, vWarn }; if (this.out) for (const [g, v] of [[this.out, vEng * (this.low ?? 1)], [this.hard, vGun * (this.low ?? 1)], [this.tone, vWarn], [this.chime, vWarn]]) g.gain.setTargetAtTime(vol * v, this.c.currentTime, .05); }
+  // the tower speaks: a click, a quiet hiss, and everything else steps back, so that the words can be heard
+  radio(on) {
+    if (!on && this.low !== .4) return; this.low = on ? .4 : 1; if (!this.c) return; this.levels(this.L); const c = this.c, t = c.currentTime; if (!this.air) { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = this.air = c.createGain(); s.buffer = this.b.noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = 2100; f.Q.value = .9; g.gain.value = 0; s.connect(f).connect(g).connect(this.tone); s.start(); }
+    if (this.mute) on = false; const g = this.air.gain; g.cancelScheduledValues(t); g.setValueAtTime(.34, t); g.setTargetAtTime(on ? .035 : 0, t + .07, .012);
+  }
   one(b, g, pan, rate, to) { const c = this.c, s = c.createBufferSource(), a = c.createGain(), p = c.createStereoPanner(); s.buffer = b; s.playbackRate.value = rate; a.gain.value = g; p.pan.value = clamp(pan, -1, 1); s.connect(a).connect(p).connect(to); s.start(); }
   play(n, g = 1, pan = 0, rate = 1) { if (!this.c || g < .012 || this.mute) return; this.one(this.b[n], g, pan, rate, this.chime); }
   // one of several recordings, never the same twice in a row; a burst keeps every blow apart, and my own guns step back for the moment of my hit
