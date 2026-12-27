@@ -2,24 +2,23 @@
 import { Vector3 as V, Quaternion as Q } from 'three';
 import { clamp, lerp, sstep, rng, R_WARN, R_END, CEIL } from './world.js';
 import { think } from './bot.js';
+import { MERANI, KINDS, ERAS, era, fits } from './planes.js';
 
 export const G = 9.81, WIN = 10, TIME = 360, MAX = 16;
 export const PARTS = ['eng', 'wl', 'wr', 'tail', 'hull'];
-export const MERANI = {
-  id: 'merani', name: 'მერანი', stall: 42, corner: 92, thrust: 15.5, boost: 12, cd: 7.2e-4, ci: 1.1e-3, pitch: 1.06, push: .6, yaw: .36, roll: 3.1, gmax: 106,
-  hp: { eng: 62, wl: 86, wr: 86, tail: 84, hull: 110 }, gun: { rate: 26, dmg: 8.2, speed: 860, life: 1.3, spread: .0042, heat: .155, cool: .34 }, muzzles: [[-2.9, .28, -3.1], [2.9, .28, -3.1]],
-};
+export { MERANI };
 export const TANK = .45; // below this share of the body's health the fuel tank burns
 export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1 } };
 export const NAMES = ['ელვარე', 'გრიგალი', 'ნიავი', 'ზვირთი', 'მეხი', 'ქარბუქი', 'ალმასი', 'შევარდენი'];
-// Help with aiming. cone: how far from the nose the guns can follow the cross (radians); wide: metres around the mark that count as "on it";
+// Help with aiming. cone: how far from the nose the guns can follow the cross (radians); how many metres around the mark count as "on it" is in planes.js (wide);
 // stay: how much the aim turns together with the mark; pull: how much the guns correct the last bit.
-export const AIM = { cone: .08, wide: 18, stay: .4, pull: .7 };
+export const AIM = { cone: .08, stay: .4, pull: .7 };
 
 // Who flies: people and bots with their teams. ffa = everyone alone, coop = people against bots, teams = two sides, bots even them out.
-export function roster(mode, people, bots) {
-  const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
-  for (let i = 0; i < bots && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
+// In a modern fight everybody flies a jet, in a classic one „მერანი“.
+export function roster(mode, people, bots, age = 'new') {
+  const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, kind: fits(age, p.kind), human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
+  for (let i = 0; i < bots && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
 }
 export const goalFor = (mode, n) => mode === 'ffa' ? WIN : WIN + 5 * Math.max(0, (mode === 'coop' ? n : Math.ceil(n / 2)) - 1);
 
@@ -49,12 +48,12 @@ export function follow(p, P, aim, up, k = AIM.stay) { const q = p.lock; if (!q) 
 
 export class Sim {
   // auth: this computer keeps the score, the clock and the pick-ups. In a game with friends only the host does.
-  constructor(world, { mode = 'ffa', level = 'normal', bots = 4, seed = 1, human = true, name = 'შენ', look = 0, list = null, goal = 0, auth = true, net = false } = {}) {
-    this.world = world; this.mode = mode; this.lev = level; this.level = LEVELS[level]; this.R = rng(seed); this.t = 0; this.clk = 0; this.ev = []; this.shots = []; this.over = null; this.planes = []; this.auth = auth; this.net = net; this.me = null; this.goal = goal || goalFor(mode, 1);
-    for (const o of world.orbs) o.t = 0; const L = list || roster(mode, human ? [{ id: 0, name, look, team: 0 }] : [], bots); for (const d of L) this.add(d); if (human && !list) this.me = this.planes[0];
+  constructor(world, { mode = 'ffa', level = 'normal', bots = 4, seed = 1, human = true, name = 'შენ', look = 0, kind = '', age = 'new', list = null, goal = 0, auth = true, net = false } = {}) {
+    this.world = world; this.mode = mode; this.age = era(age); this.lev = level; this.level = LEVELS[level]; this.R = rng(seed); this.t = 0; this.clk = 0; this.ev = []; this.shots = []; this.over = null; this.planes = []; this.auth = auth; this.net = net; this.me = null; this.goal = goal || goalFor(mode, 1);
+    for (const o of world.orbs) o.t = 0; const L = list || roster(mode, human ? [{ id: 0, name, look, kind, team: 0 }] : [], bots, age); for (const d of L) this.add(d); if (human && !list) this.me = this.planes[0];
     if (!net || auth) { const n = {}; this.planes.forEach((p, i) => { const k = n[p.team] = (n[p.team] || 0) + 1; this.spawn(p, mode === 'ffa' ? i / this.planes.length * 6.283 + .6 : .6 + p.team * Math.PI + (k % 2 ? 1 : -1) * (k >> 1) * .2); }); }
   }
-  add(d) { const p = new Plane(d.id, d.name, MERANI, d.human); p.team = d.team; p.look = d.look; p.owner = d.owner; p.mine = d.mine ?? true; this.wake(p); this.planes.push(p); return p; }
+  add(d) { const p = new Plane(d.id, d.name, KINDS[d.kind] || KINDS[fits(this.age, '')], d.human); p.team = d.team; p.look = d.look; p.owner = d.owner; p.mine = d.mine ?? true; this.wake(p); this.planes.push(p); return p; }
   wake(p) { p.ai = { next: 0, mode: 'fly', until: 0, ph: this.R() * 100, tgt: null, hand: .86 + .2 * this.R() }; }
   by(id) { return this.planes.find((p) => p.id === id) || null; }
   // score of a side: in a free fight everybody is a side
@@ -63,7 +62,7 @@ export class Sim {
   spawn(p, an = null) {
     if (an === null) { let best = 0, bd = -1; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = Math.cos(k) * 2900, z = Math.sin(k) * 2300; let m = 1e9; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); m = Math.min(m, 2600) + this.R() * 500; if (m > bd) { bd = m; best = k; } } an = best; }
     p.fix(); p.life = p.life + 1 & 255; p.p.set(Math.cos(an) * 2900, 0, Math.sin(an) * 2300); let top = 0; for (let r = 1; r > 0; r -= .1) top = Math.max(top, this.world.ground(p.p.x * r, p.p.z * r) - 1200 * (1 - r)); p.p.y = Math.max(620, top + 220) + this.R() * 120;
-    a.set(-p.p.x, 0, -p.p.z).normalize(); p.v.copy(a).multiplyScalar(118); p.q.setFromUnitVectors(b.set(0, 0, -1), a); if (Math.abs(a.z - 1) < .001) p.q.setFromAxisAngle(b.set(0, 1, 0), Math.PI); { const h = Math.atan2(-a.x, -a.z); p.q.setFromAxisAngle(b.set(0, 1, 0), h); }
+    a.set(-p.p.x, 0, -p.p.z).normalize(); p.v.copy(a).multiplyScalar(p.spec.cruise); p.q.setFromUnitVectors(b.set(0, 0, -1), a); if (Math.abs(a.z - 1) < .001) p.q.setFromAxisAngle(b.set(0, 1, 0), Math.PI); { const h = Math.atan2(-a.x, -a.z); p.q.setFromAxisAngle(b.set(0, 1, 0), h); }
     p.w.set(0, 0, 0); p.p0.copy(p.p); p.q0.copy(p.q); p.ctl.aim.copy(a); p.ctl.thr = 1; p.ai.tgt = null; p.ai.mode = 'fly'; this.emit('spawn', { p });
   }
   step(dt) {
@@ -71,12 +70,12 @@ export class Sim {
     for (const p of L) {
       p.p0.copy(p.p); p.q0.copy(p.q); if (p.dead) { this.wreck(p, dt); continue; } e.copy(p.v);
       if (p.mine) { if (!p.human || p.auto) { think(this, p, dt); if (p.auto === 'calm') p.ctl.fire = false; } this.fly(p, dt); if (!p.dead) this.guns(p, dt); }
-      else { this.pose?.(p, dt); p.sinceHit += dt; p.cloud = this.world.inCloud(p.p); p.g = 1 + p.w.x * p.speed / G * .55; this.ghost(p, dt); }
-      p.a.lerp(e.sub(p.v).divideScalar(-dt).clampLength(0, 130), 1 - Math.exp(-dt / .12)); // how the path bends, for the mark ahead of it
+      else { this.pose?.(p, dt); p.sinceHit += dt; p.cloud = this.world.inCloud(p.p); p.g = 1 + p.w.x * p.speed / G * 58 / p.spec.gmax; this.ghost(p, dt); }
+      p.a.lerp(e.sub(p.v).divideScalar(-dt).clampLength(0, p.spec.gmax * 1.23), 1 - Math.exp(-dt / .12)); // how the path bends, for the mark ahead of it
     }
     this.bullets(dt);
     if (this.auth) for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j]; if (!p.dead && !q.dead && p.p.distanceToSquared(q.p) < 90 && !(p.shield > 0 || q.shield > 0)) { p.mine ? this.kill(p, q, 'ram') : this.ram?.(p, q); q.mine ? this.kill(q, p, 'ram') : this.ram?.(q, p); } }
-    this.world.orbs.forEach((o, i) => { if (o.t > 0) { o.t -= dt; return; } for (const p of L) if (p.mine && !p.dead && (p.p.x - o.x) ** 2 + (p.p.y - o.y) ** 2 + (p.p.z - o.z) ** 2 < 42 * 42) { if (this.auth) this.take(i, p); else this.ask?.(i, p); break; } });
+    this.world.orbs.forEach((o, i) => { if (o.t > 0) { o.t -= dt; return; } for (const p of L) if (p.mine && !p.dead && (p.p.x - o.x) ** 2 + (p.p.y - o.y) ** 2 + (p.p.z - o.z) ** 2 < p.spec.grab ** 2) { if (this.auth) this.take(i, p); else this.ask?.(i, p); break; } });
     if (this.auth && !this.over) { const top = L.reduce((m, p) => p.kills > m.kills ? p : m, L[0]); let team = top.team, n = top.kills; if (this.mode !== 'ffa') for (const t of [0, 1]) if (this.points(t) > n || t === 0) { n = this.points(t); team = t; } if (n >= this.goal || this.t > TIME) this.end(team, top); }
   }
   end(team, top) { this.over = { team, top, t: this.t }; this.emit('over', { team, top }); this.onOver?.(this.over); }
@@ -85,7 +84,7 @@ export class Sim {
     const s = p.spec, K = p.ctl, W = this.world, v = Math.max(1, p.speed), R = Math.hypot(p.p.x, p.p.z), aim = d.copy(K.aim); p.out = R > R_WARN; if (R > R_END) { aim.set(-p.p.x / R, .06, -p.p.z / R).normalize(); K.aim.lerp(aim, 1 - Math.exp(-dt * 3)).normalize(); }
     p.sinceHit += dt; p.shield = Math.max(0, p.shield - dt); p.cloud = W.inCloud(p.p);
     // an empty boost tank fills by itself, also while the key is still held; a new press or a full tank starts it again
-    if (!K.boost) p.dry = false; p.boosting = K.boost && !p.dry && p.boost > 0 && p.hp.eng > 0; if (p.boosting) { p.boost = Math.max(0, p.boost - dt / 5.5); p.boostWait = 1.1; if (p.boost === 0) { p.dry = true; p.boostWait = .3; } } else if ((p.boostWait -= dt) < 0) { p.boost = Math.min(1, p.boost + dt / 9); if (p.boost === 1) p.dry = false; }
+    if (!K.boost) p.dry = false; p.boosting = K.boost && !p.dry && p.boost > 0 && p.hp.eng > 0; if (p.boosting) { p.boost = Math.max(0, p.boost - dt / s.use); p.boostWait = 1.1; if (p.boost === 0) { p.dry = true; p.boostWait = .3; } } else if ((p.boostWait -= dt) < 0) { p.boost = Math.min(1, p.boost + dt / s.fill); if (p.boost === 1) p.dry = false; }
     this.wings(p, dt, aim);
     p.p.addScaledVector(p.v, dt);
     if (p.fire > 0) { p.fire -= dt; this.hurt(p, 'hull', 4.5 * dt, null, null, true); }
@@ -107,12 +106,12 @@ export class Sim {
     const m = p.w.length(); if (m > 1e-6) p.q.multiply(dq.setFromAxisAngle(c.copy(p.w).divideScalar(m), m * dt)).normalize();
     // energy: height, speed and hard turns are paid from one purse
     const f = fwd(p.q, a), n = b.copy(p.v).divideScalar(v), L = clamp((v / s.stall) ** 2, 0, 1); p.stall = v < s.stall * 1.12;
-    const eng = (p.hp.eng <= 0 ? .3 : 1 - .35 * p.loss('eng')) * (1 - .75 * sstep(CEIL - 500, CEIL, p.p.y)), lat = Math.abs(p.w.x) * v; p.g = 1 + (p.w.x * v) / G * .55;
-    let sp = v + (K.thr * s.thrust * eng + (p.boosting ? s.boost : 0) - s.cd * v * v * (1 + .5 * lossW) - s.ci * lat * lat - G * 1.12 * n.y) * dt; sp = clamp(sp, 12, 260);
-    n.lerp(f, 1 - Math.exp(-dt * 3.4 * clamp(v / 90, .25, 1.4))); n.y -= G * (1 - L) * dt / v * 1.6; n.normalize(); p.v.copy(n).multiplyScalar(sp); if (L < 1) { c.crossVectors(f, b.set(0, -1, 0)); if (c.lengthSq() > 1e-4) p.q.premultiply(dq.setFromAxisAngle(c.normalize(), .5 * (1 - L) * dt)); }
+    const eng = (p.hp.eng <= 0 ? .3 : 1 - .35 * p.loss('eng')) * (1 - .75 * sstep(CEIL - 500, CEIL, p.p.y)), lat = Math.abs(p.w.x) * v; p.g = 1 + (p.w.x * v) / G * 58 / s.gmax;
+    let sp = v + (K.thr * s.thrust * eng + (p.boosting ? s.boost : 0) - s.cd * v * v * (1 + .5 * lossW) - s.ci * lat * lat - G * 1.12 * n.y) * dt; sp = clamp(sp, 12, s.vmax);
+    n.lerp(f, 1 - Math.exp(-dt * 3.4 * clamp(v / 90 / s.pace, .25, 1.4))); n.y -= G * (1 - L) * dt / v * 1.6; n.normalize(); p.v.copy(n).multiplyScalar(sp); if (L < 1) { c.crossVectors(f, b.set(0, -1, 0)); if (c.lengthSq() > 1e-4) p.q.premultiply(dq.setFromAxisAngle(c.normalize(), .5 * (1 - L) * dt)); }
   }
   // simple aiming: hold the cross on the yellow mark, where the enemy will be when the bullets get there
-  sight(p) { p.lock = null; let bx = 1; for (const q of this.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = q.p.distanceTo(p.p); if (r > 1050 || q.cloud && r > 260 || aimPoint(p, q, c) < 0) continue; c.sub(p.p).normalize(); const x = c.angleTo(p.ctl.aim) / clamp(AIM.wide / r, AIM.wide / 680, .13); if (x < bx) { bx = x; p.lock = q; p.ld.copy(c); } } }
+  sight(p) { p.lock = null; const far = p.spec.sight / 1050; let bx = 1; for (const q of this.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = q.p.distanceTo(p.p); if (r > p.spec.sight || q.cloud && r > 260 || aimPoint(p, q, c) < 0) continue; c.sub(p.p).normalize(); const w = p.spec.wide, x = c.angleTo(p.ctl.aim) / clamp(w / r, w / 680 / far, .13); if (x < bx) { bx = x; p.lock = q; p.ld.copy(c); } } }
   guns(p, dt) {
     const pilot = p.human && !p.auto, f = fwd(p.q, a), K = p.ctl, g = p.spec.gun, cone = pilot ? AIM.cone : .05, off = f.angleTo(K.aim); if (pilot) this.sight(p); p.aimed = off < cone;
     p.gunT -= dt; const on = K.fire && !p.hot; p.firing = on; if (!on) { p.heat = Math.max(0, p.heat - g.cool * dt); if (p.heat < .25) p.hot = false; p.gunT = Math.max(p.gunT, 0); return; }
@@ -122,7 +121,7 @@ export class Sim {
   // planes that fly on another computer: their bullets are only for the eye here
   ghost(p, dt) { p.gunT -= dt; if (!p.firing) { p.gunT = Math.max(p.gunT, 0); return; } this.shoot(p, b.copy(p.ctl.aim), 1, true); }
   shoot(p, dir, wide, ghost = false) {
-    const g = p.spec.gun; while (p.gunT <= 0) { p.gunT += 1 / g.rate; const m = p.spec.muzzles[p.side = p.side ? 0 : 1]; if (!ghost) p.shots++; const o = new V(...m).applyQuaternion(p.q), x = new V().copy(dir).multiplyScalar(430).sub(o).normalize(), sp = g.spread * wide; x.x += (this.R() + this.R() - 1) * sp; x.y += (this.R() + this.R() - 1) * sp; x.z += (this.R() + this.R() - 1) * sp; o.add(p.p); this.shots.push({ p: o, v: x.multiplyScalar(g.speed).add(p.v), t: g.life, by: p, dmg: g.dmg, o: o.clone(), thru: this.R() < .5, ghost }); this.emit('shot', { p, side: p.side }); }
+    const g = p.spec.gun; while (p.gunT <= 0) { p.gunT += 1 / g.rate; const m = p.spec.muzzles[p.side = ((p.side | 0) + 1) % p.spec.muzzles.length]; if (!ghost) p.shots++; const o = new V(...m).applyQuaternion(p.q), x = new V().copy(dir).multiplyScalar(430).sub(o).normalize(), sp = g.spread * wide; x.x += (this.R() + this.R() - 1) * sp; x.y += (this.R() + this.R() - 1) * sp; x.z += (this.R() + this.R() - 1) * sp; o.add(p.p); this.shots.push({ p: o, v: x.multiplyScalar(g.speed).add(p.v), t: g.life, by: p, dmg: g.dmg, o: o.clone(), thru: this.R() < .5, ghost }); this.emit('shot', { p, side: p.side }); }
   }
   bullets(dt) {
     const L = this.shots; let n = 0; for (const s of L) { let hit = false; for (const p of this.planes) { if (p === s.by || p.dead || p.team === s.by.team) continue; if (s.ghost && p.mine) continue; const r = this.touch(s, p, dt); if (!r) continue; hit = true; if (s.ghost) { this.emit('spark', { p, at: r.at }); break; } if (p.shield > 0) { this.emit('ping', { p, at: r.at }); break; } s.by.hits++; this.emit('hit', { p, by: s.by, at: r.at, part: r.part }); const n = s.dmg * (p.human && !s.by.human ? this.level.hit : 1); if (p.mine) this.hurt(p, r.part, n, s.by, r.at); else this.onHit?.(p, r.part, n, s.by, r.at); break; } s.p.addScaledVector(s.v, dt); s.t -= dt; if (!hit && s.t > 0) { if (s.p.y < this.world.ground(s.p.x, s.p.z)) { this.emit('dust', { at: s.p, water: s.p.y < 1 }); continue; } L[n++] = s; } } L.length = n;
@@ -130,7 +129,8 @@ export class Sim {
   touch(s, p, dt) { // the bullet's path during this step against the parts of the plane
     a.copy(s.p).sub(p.p); b.copy(s.v).sub(p.v).multiplyScalar(dt); const k = clamp(-a.dot(b) / b.lengthSq()); if (c.copy(a).addScaledVector(b, k).lengthSq() > 130) return null; qi.copy(p.q).conjugate(); a.applyQuaternion(qi); b.applyQuaternion(qi); const f = s.by.human ? 1.75 : 1.1; let bt = 2, part = '';
     const box = (x, y, z, X, Y, Z, name) => { let t0 = 0, t1 = 1; for (const [o, r, lo, hi] of [[a.x, b.x, x, X], [a.y, b.y, y, Y], [a.z, b.z, z, Z]]) { if (Math.abs(r) < 1e-9) { if (o < lo || o > hi) return; continue; } let u = (lo - o) / r, v = (hi - o) / r; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) return; } if (t0 < bt) { bt = t0; part = name; } }, r = 1 * f, h = .42 * f;
-    box(-r, -r, -6.4, r, r, -2.2, 'eng'); box(-r, -r, -2.2, r, r * 1.15, 2.6, 'hull'); box(-r * .8, -r * .8, 2.6, r * .8, r, 7, s.thru ? 'hull' : 'tail'); if (!s.thru) { box(-3.2, -h * .8, 5, 3.2, h * .8, 7, 'tail'); box(-.3 * f, 0, 4.8, .3 * f, 2.3, 7, 'tail'); } box(-8.3, -h, -2.2 * Math.min(f, 1.2), -1, h + .5, 1.4 * Math.min(f, 1.2), 'wl'); box(1, -h, -2.2 * Math.min(f, 1.2), 8.3, h + .5, 1.4 * Math.min(f, 1.2), 'wr');
+    if (p.spec.hit) { const m = s.by.human ? p.spec.easy : .1; for (const [n, x, y, z, X, Y, Z] of p.spec.hit) if (n !== 'tail' || !s.thru) box(x - m, y - m, z - m / 2, X + m, Y + m, Z + m / 2, n !== 'aft' ? n : s.thru ? 'hull' : p.hp.eng > 0 ? 'eng' : 'tail'); }
+    else { box(-r, -r, -6.4, r, r, -2.2, 'eng'); box(-r, -r, -2.2, r, r * 1.15, 2.6, 'hull'); box(-r * .8, -r * .8, 2.6, r * .8, r, 7, s.thru ? 'hull' : 'tail'); if (!s.thru) { box(-3.2, -h * .8, 5, 3.2, h * .8, 7, 'tail'); box(-.3 * f, 0, 4.8, .3 * f, 2.3, 7, 'tail'); } box(-8.3, -h, -2.2 * Math.min(f, 1.2), -1, h + .5, 1.4 * Math.min(f, 1.2), 'wl'); box(1, -h, -2.2 * Math.min(f, 1.2), 8.3, h + .5, 1.4 * Math.min(f, 1.2), 'wr'); }
     return bt > 1 ? null : { part, at: new V().copy(s.p).addScaledVector(s.v, dt * bt) };
   }
   hurt(p, part, n, by, at, burn) {

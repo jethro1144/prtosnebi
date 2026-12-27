@@ -1,5 +1,5 @@
-# Measures how loud things are at the loudspeaker: engine, boost, own guns, hits given and taken, other guns.
-import pathlib
+# Measures how loud things are at the loudspeaker: engine, boost, own guns, hits given and taken, other guns. Usage: sound_test.py [old] (old = „მერანი“)
+import pathlib, sys
 from playwright.sync_api import sync_playwright
 here = pathlib.Path(__file__).parent
 TAP = """(() => { const C = AudioNode.prototype.connect; AudioNode.prototype.connect = function (d, ...a) { const c = this.context; if (d === c.destination) { if (!c._sum) { c._sum = c.createGain(); c._an = c.createAnalyser(); c._an.fftSize = 2048; C.call(c._sum, c._an); C.call(c._sum, c.destination); window._an = c._an; } return C.call(this, c._sum, ...a); } return C.call(this, d, ...a); }; })()"""
@@ -7,7 +7,7 @@ METER = """(ms) => new Promise((r) => { const a = window._an, b = new Float32Arr
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required']); pg = b.new_page(viewport={'width': 640, 'height': 360}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.add_init_script(TAP)
     pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); pg.wait_for_function('window.__fr && window.__fr.state === "menu"', timeout=40000)
-    pg.evaluate("() => { const f = __fr; f.nolock = true; f.play(); const s = f.sim; s.planes.slice(1).forEach((p) => { p.dead = p.gone = true; p.deadT = -99; }); s.me.shield = 1e9; window.keep = setInterval(() => { const m = s.me; m.p.y = Math.max(m.p.y, 1500); m.heat = 0; m.hot = false; if (Math.hypot(m.p.x, m.p.z) > 2500) { m.p.x = m.p.z = 0; } }, 50); }"); pg.wait_for_timeout(1500)
+    pg.evaluate("() => { const f = __fr; f.nolock = true; f.opt.age = '%s'; f.play(); const s = f.sim; s.planes.slice(1).forEach((p) => { p.dead = p.gone = true; p.deadT = -99; }); s.me.shield = 1e9; window.keep = setInterval(() => { const m = s.me; m.p.y = Math.max(m.p.y, 1500); m.heat = 0; m.hot = false; if (Math.hypot(m.p.x, m.p.z) > 2500) { m.p.x = m.p.z = 0; } }, 50); }".replace('%s', 'old' if 'old' in sys.argv else 'new')); pg.wait_for_timeout(1500)
     m = lambda name, ms=900: print(f'{name:34}', pg.evaluate(METER, ms))
     m('engine and wind'); pg.evaluate("__fr.mouse.l = true"); pg.wait_for_timeout(250); m('own guns'); pg.evaluate("() => { window.h = setInterval(() => __fr.snd.metal('hit', .85), 110); }"); m('own guns, hitting'); pg.evaluate("() => { clearInterval(h); __fr.mouse.l = false; }"); m('after the burst (echo)', 500); pg.wait_for_timeout(500)
     pg.evaluate("() => { window.h = setInterval(() => __fr.snd.metal('hit', .85), 160); }"); m('hits alone'); pg.evaluate("() => { clearInterval(h); window.h = setInterval(() => __fr.snd.metal('slam', .95), 160); }"); m('being hit'); pg.evaluate("clearInterval(h)"); pg.wait_for_timeout(500)

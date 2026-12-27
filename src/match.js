@@ -1,10 +1,11 @@
 // A game with friends. Every computer flies its own plane, so the controls never wait for the network. The one who shoots says who was hit,
 // the one who was hit counts the damage and says "I am down". The host flies the bots and keeps the clock, the score and the pick-ups.
 import { Vector3 as V, Quaternion as Q } from 'three';
-import { Sim, PARTS, MERANI, MAX, roster, goalFor } from './sim.js';
+import { Sim, PARTS, MAX, roster, goalFor } from './sim.js';
+import { KINDS, era, fits } from './planes.js';
 import { clamp } from './world.js';
 
-export const VER = 1, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 52;
+export const VER = 2, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 52;
 const MODES = ['ffa', 'coop', 'teams'], LEV = ['easy', 'normal', 'hard'], WHY = ['ground', 'ram', ...PARTS], num = (x, a, b, d = a) => Number.isFinite(x) ? clamp(x, a, b) : d;
 export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14).trim();
 
@@ -27,14 +28,14 @@ function turn(n, clk, o) { const s = n.s, m = s.w.length(), h = clamp((clk - s.t
 export class Match {
   // on: room(), start(sim), add(p), gone(p), over(), end(reason), say(text)
   constructor(world, link, me, on, now = () => performance.now(), later = (f, ms) => setTimeout(f, ms)) {
-    this.later = later; this.world = world; this.link = link; this.on = on; this.clock = now; this.off = 0; this.pings = []; this.ping = 0; this.me = { id: 0, name: cleanName(me.name) || 'მფრინავი', look: me.look | 0 }; this.host = false; this.players = []; this.cfg = { mode: 'coop', level: 'normal', bots: 4, ...me.cfg }; this.phase = 'join'; this.sim = null; this.heard = new Map(); this.sendT = this.scT = this.pingT = 0; this.hits = []; this.conn = new Map(); this.gen = 0; this.log = { rx: 0, tx: 0 };
+    this.later = later; this.world = world; this.link = link; this.on = on; this.clock = now; this.off = 0; this.pings = []; this.ping = 0; this.me = { id: 0, name: cleanName(me.name) || 'მფრინავი', look: me.look | 0, kind: KINDS[me.kind] ? me.kind : '' }; this.host = false; this.players = []; this.cfg = { age: 'new', mode: 'coop', level: 'normal', bots: 4, ...me.cfg }; this.phase = 'join'; this.sim = null; this.heard = new Map(); this.sendT = this.scT = this.pingT = 0; this.hits = []; this.conn = new Map(); this.gen = 0; this.log = { rx: 0, tx: 0 };
     Object.assign(link.on ||= {}, { join: (c) => this.conn.set(c, { id: 0, at: this.clock() }), leave: (c) => this.left(c), text: (c, o) => { try { this.read(c, o); } catch (e) { console.warn('message', o?.k, e); } }, data: (c, b) => { try { this.fast(c, b); } catch (e) { console.warn('data', e); } }, fail: (r) => this.failed(r), ready: () => this.ready() });
   }
   now() { return this.clock() + this.off; }
   open() { this.host = true; this.phase = 'lobby'; this.players = [{ ...this.me, id: 0, team: 0 }]; this.link.host(0); }
   enter() { this.link.join(0); }
   ready() { if (this.moving) { this.moved(); return; } if (this.host) this.on.room?.(); else this.hello(); }
-  hello(was) { this.hostAt = this.clock(); this.link.text(0, { k: 'hi', v: VER, name: this.me.name, look: this.me.look, was }); }
+  hello(was) { this.hostAt = this.clock(); this.link.text(0, { k: 'hi', v: VER, name: this.me.name, look: this.me.look, kind: this.me.kind, was }); }
   failed(r) { if (this.moving) { this.retry(); return; } if (this.phase === 'end') return; if (this.host && this.phase !== 'join' && r === 'service' && this.players.length > 1) return; this.stop(r); }
   stop(r) { if (this.phase === 'end') return; this.phase = 'end'; this.link.close(); this.on.end?.(r); }
   leave() { if (this.phase === 'end') return; this.phase = 'end'; this.all({ k: 'bye' }); if (!this.host) this.link.text(0, { k: 'bye' }); this.later(() => this.link.close(), 150); }
@@ -45,14 +46,14 @@ export class Match {
   room() { this.all({ k: 'room', cfg: this.cfg, phase: this.phase, players: this.players }); this.on.room?.(); }
 
   // what the host decides in the room
-  set(o) { if (!this.host) return; if (MODES.includes(o.mode)) this.cfg.mode = o.mode; if (LEV.includes(o.level)) this.cfg.level = o.level; if ('bots' in o) this.cfg.bots = num(o.bots | 0, 0, BOTS); this.room(); }
+  set(o) { if (!this.host) return; if ('age' in o) this.cfg.age = era(o.age); if (MODES.includes(o.mode)) this.cfg.mode = o.mode; if (LEV.includes(o.level)) this.cfg.level = o.level; if ('bots' in o) this.cfg.bots = num(o.bots | 0, 0, BOTS); this.room(); }
   side(id, team) { const p = this.players.find((x) => x.id === id); if (!this.host || !p) return; p.team = team ? 1 : 0; this.room(); }
   start(seed = Math.random() * 1e9 | 0) {
-    if (!this.host) return; const L = roster(this.cfg.mode, this.players, this.cfg.bots); if (new Set(L.map((p) => p.team)).size < 2) return 'alone';
-    this.phase = 'fight'; this.build({ mode: this.cfg.mode, level: this.cfg.level, seed, goal: goalFor(this.cfg.mode, this.players.length) }, L); this.t0 = this.now(); for (const [c, x] of this.conn) if (x.id) this.link.text(c, this.whole()); this.room(); this.on.start?.(this.sim); return '';
+    if (!this.host) return; const L = roster(this.cfg.mode, this.players, this.cfg.bots, this.cfg.age); if (new Set(L.map((p) => p.team)).size < 2) return 'alone';
+    this.phase = 'fight'; this.build({ age: this.cfg.age, mode: this.cfg.mode, level: this.cfg.level, seed, goal: goalFor(this.cfg.mode, this.players.length) }, L); this.t0 = this.now(); for (const [c, x] of this.conn) if (x.id) this.link.text(c, this.whole()); this.room(); this.on.start?.(this.sim); return '';
   }
   lobby() { if (!this.host) return; this.phase = 'lobby'; this.sim = null; this.room(); }
-  whole() { const s = this.sim, b = new ArrayBuffer(SIZE), d = new DataView(b); return { k: 'start', cfg: { mode: s.mode, level: s.lev, goal: s.goal, seed: 1 }, t: s.t, clk: s.clk, orbs: this.world.orbs.map((o) => +o.t.toFixed(1)), over: s.over && { team: s.over.team, top: s.over.top.id }, planes: s.planes.map((p) => { put(d, 0, p, s.clk); return { id: p.id, owner: p.owner, name: p.name, look: p.look, team: p.team, human: p.human, torn: p.torn, gone: p.gone, sc: this.line(p), st: [...new Uint8Array(b)] }; }) }; }
+  whole() { const s = this.sim, b = new ArrayBuffer(SIZE), d = new DataView(b); return { k: 'start', cfg: { age: s.age, mode: s.mode, level: s.lev, goal: s.goal, seed: 1 }, t: s.t, clk: s.clk, orbs: this.world.orbs.map((o) => +o.t.toFixed(1)), over: s.over && { team: s.over.team, top: s.over.top.id }, planes: s.planes.map((p) => { put(d, 0, p, s.clk); return { id: p.id, owner: p.owner, name: p.name, look: p.look, kind: p.spec.id, team: p.team, human: p.human, torn: p.torn, gone: p.gone, sc: this.line(p), st: [...new Uint8Array(b)] }; }) }; }
   line(p) { return [p.id, p.kills, p.deaths, p.assists, p.shots, p.hits]; }
   score(L) { for (const [id, k, d, a, s, h] of L) { const p = this.sim.by(id); if (!p) continue; p.kills = k | 0; p.deaths = d | 0; p.assists = a | 0; if (!p.mine) { p.shots = s | 0; p.hits = h | 0; } } }
 
@@ -76,7 +77,7 @@ export class Match {
     this.hostAt = this.clock(); switch (m.k) {
       case 'no': this.stop(m.why === 'version' ? 'version' : 'full'); break; case 'bye': this.lost(true); break;
       case 'you': this.me.id = m.id; this.gen = m.gen | 0; this.me.name = cleanName(m.name) || this.me.name; if (this.moving) { this.moving = null; this.on.say?.('კავშირი აღდგა'); } if (this.phase === 'join') this.phase = 'lobby'; break;
-      case 'room': this.cfg = m.cfg; this.players = m.players.map((p) => ({ id: p.id | 0, name: cleanName(p.name), look: p.look | 0, team: p.team ? 1 : 0 })); if (m.phase === 'lobby') { this.phase = 'lobby'; this.sim = null; } this.on.room?.(); break;
+      case 'room': this.cfg = m.cfg; this.players = m.players.map((p) => ({ id: p.id | 0, name: cleanName(p.name), look: p.look | 0, kind: KINDS[p.kind] ? p.kind : '', team: p.team ? 1 : 0 })); if (m.phase === 'lobby') { this.phase = 'lobby'; this.sim = null; } this.on.room?.(); break;
       case 'start': { this.phase = 'fight'; const q = this.build({ ...m.cfg }, m.planes); q.t = m.t; this.t0 = m.clk - m.t * 1000; this.world.orbs.forEach((o, i) => o.t = num(m.orbs[i], 0, 30)); m.planes.forEach((d) => { const p = q.by(d.id), st = get(new DataView(new Uint8Array(d.st).buffer), 0); this.score([d.sc]); p.life = st.life; this.dress(p, st); p.p.copy(st.p); p.p0.copy(st.p); p.v.copy(st.v); p.q.copy(st.q); p.q0.copy(st.q); p.ctl.aim.copy(st.aim); p.torn = PARTS.includes(d.torn) ? d.torn : ''; if (p.mine) p.shield = 3; if (st.f & 4) { p.dead = true; p.deadT = 1; p.gone = !!d.gone; } }); if (m.over) { q.over = { team: m.over.team, top: q.by(m.over.top) || q.planes[0], t: q.t }; } this.on.start?.(q); break; }
       case 'add': if (s) { const p = this.bring(m.p); this.on.add?.(p); } break; case 'own': if (s) this.pass(m); break; case 'hit': if (s) for (const h of m.h) this.struck(h); break;
       case 'kill': if (s) { const p = s.by(m.id); if (p && !p.mine && !p.dead) s.fall(p, s.by(m.by), m.why, s.by(m.help), m); this.score(m.sc); } break;
@@ -90,15 +91,15 @@ export class Match {
   greet(c, x, m) {
     if (m.v !== VER) { this.link.text(c, { k: 'no', why: 'version' }); this.later(() => this.link.drop(c), 400); return; } let name = cleanName(m.name) || 'მფრინავი'; const s = this.sim, back = m.was !== undefined && this.players.find((p) => p.id === m.was && p.id !== this.me.id && p.name === name);
     if (!back && this.players.length >= PEOPLE) { this.link.text(c, { k: 'no', why: 'full' }); this.later(() => this.link.drop(c), 400); return; } let me = back; if (back) { delete back.away; for (const [k, y] of this.conn) if (k !== c && y.id === back.id) { this.conn.delete(k); this.link.drop(k); } } else {
-      const names = new Set(this.players.map((p) => p.name)); if (names.has(name)) { let k = 2; while (names.has(`${name.slice(0, 11)} ${k}`)) k++; name = `${name.slice(0, 11)} ${k}`; } const used = new Set(this.players.map((p) => p.look)); let look = num(m.look | 0, 0, 7); for (let k = 0; k < 8 && used.has(look); k++) look = (look + 1) % 8; this.seq = Math.max(this.seq || 1, ...this.players.map((p) => p.id + 1)); const n = [0, 1].map((t) => this.players.filter((p) => p.team === t).length); this.players.push(me = { id: this.seq++, name, look, team: n[1] < n[0] ? 1 : 0 });
+      const names = new Set(this.players.map((p) => p.name)); if (names.has(name)) { let k = 2; while (names.has(`${name.slice(0, 11)} ${k}`)) k++; name = `${name.slice(0, 11)} ${k}`; } const used = new Set(this.players.map((p) => p.look)); let look = num(m.look | 0, 0, 7); for (let k = 0; k < 8 && used.has(look); k++) look = (look + 1) % 8; this.seq = Math.max(this.seq || 1, ...this.players.map((p) => p.id + 1)); const n = [0, 1].map((t) => this.players.filter((p) => p.team === t).length); this.players.push(me = { id: this.seq++, name, look, kind: KINDS[m.kind] ? m.kind : '', team: n[1] < n[0] ? 1 : 0 });
     }
     x.id = me.id; this.link.text(c, { k: 'you', id: me.id, name: me.name, gen: this.gen }); if (s && this.phase === 'fight' && back) for (const p of s.planes) this.link.text(c, { k: 'own', id: p.id, owner: p.owner, human: p.human }); // came back to a fight that still runs on their side
     else if (s && this.phase === 'fight') {
       let p = s.planes.find((q) => q.owner === me.id && q.human) || s.planes.find((q) => q.left === me.name && !q.human); if (p) this.hand(p, me.id, true);
-      else { const ids = new Set(s.planes.map((q) => q.id)); let id = 0; while (ids.has(id)) id++; if (id < MAX) { p = s.add({ id, owner: me.id, name: me.name, look: me.look, human: true, team: s.mode === 'ffa' ? id : s.mode === 'coop' ? 0 : me.team, mine: false }); s.spawn(p); this.on.add?.(p); this.all({ k: 'add', p: this.card(p) }, me.id); } else { p = s.planes.find((q) => !q.human && q.left) || s.planes.find((q) => !q.human && (s.mode !== 'coop' || q.team === 0)); if (p) this.hand(p, me.id, true, me); } } this.link.text(c, this.whole());
+      else { const ids = new Set(s.planes.map((q) => q.id)); let id = 0; while (ids.has(id)) id++; if (id < MAX) { p = s.add({ id, owner: me.id, name: me.name, look: me.look, kind: fits(s.age, me.kind), human: true, team: s.mode === 'ffa' ? id : s.mode === 'coop' ? 0 : me.team, mine: false }); s.spawn(p); this.on.add?.(p); this.all({ k: 'add', p: this.card(p) }, me.id); } else { p = s.planes.find((q) => !q.human && q.left) || s.planes.find((q) => !q.human && (s.mode !== 'coop' || q.team === 0)); if (p) this.hand(p, me.id, true, me); } } this.link.text(c, this.whole());
     } this.room(); this.on.say?.(`შემოვიდა: ${me.name}`);
   }
-  card(p) { return { id: p.id, owner: p.owner, name: p.name, look: p.look, human: p.human, team: p.team }; }
+  card(p) { return { id: p.id, owner: p.owner, name: p.name, look: p.look, kind: p.spec.id, human: p.human, team: p.team }; }
   bring(d) { const p = this.sim.add({ ...d, name: cleanName(d.name), mine: false }); p.p.set(0, -900, 0); p.dead = p.gone = true; p.deadT = 9; return p; }
   // a plane changes hands: a friend left (a bot takes it) or came back
   hand(p, owner, human, who) { const m = { k: 'own', id: p.id, owner, human }; if (who) { m.name = who.name; m.look = who.look; } this.pass(m); this.all(m); }
@@ -131,9 +132,9 @@ export class Match {
   take(p, s) {
     const n = p.net ||= { s: null, a: new V(), off: new V(), qo: new Q(), t: 0 }, fresh = p.life !== s.life, clk = this.sim.clk; if (n.s && s.t <= n.s.t) return; if (p.dead && !fresh) return; if (s.f & 4) { if (fresh && !p.dead) return; if (!p.dead) return; }
     if (fresh) { if (s.f & 4) return; const seen = !n.s; n.s = s; n.a.set(0, 0, 0); n.off.set(0, 0, 0); n.qo.identity(); p.fix(); p.life = s.life; p.p.copy(s.p); p.p0.copy(s.p); p.v.copy(s.v); p.q.copy(s.q); p.q0.copy(s.q); this.dress(p, s); this.sim.emit('spawn', { p, first: seen }); return; }
-    const o = n.s; if (o) { const dt = (s.t - o.t) / 1000; guess(n, clk, g0); turn(n, clk, qb); n.s = s; if (dt > .004 && dt < .3) n.a.copy(s.v).sub(o.v).divideScalar(dt).clampLength(0, 130); else n.a.set(0, 0, 0); guess(n, clk, g1); n.off.add(g0.sub(g1)); if (n.off.lengthSq() > 3600) n.off.set(0, 0, 0); n.qo.multiply(qb).multiply(turn(n, clk, new Q()).invert()).normalize(); if (Math.abs(n.qo.w) < .7) n.qo.identity(); } else n.s = s; this.dress(p, s);
+    const o = n.s; if (o) { const dt = (s.t - o.t) / 1000; guess(n, clk, g0); turn(n, clk, qb); n.s = s; if (dt > .004 && dt < .3) n.a.copy(s.v).sub(o.v).divideScalar(dt).clampLength(0, p.spec.gmax * 1.23); else n.a.set(0, 0, 0); guess(n, clk, g1); n.off.add(g0.sub(g1)); if (n.off.lengthSq() > 3600) n.off.set(0, 0, 0); n.qo.multiply(qb).multiply(turn(n, clk, new Q()).invert()).normalize(); if (Math.abs(n.qo.w) < .7) n.qo.identity(); } else n.s = s; this.dress(p, s);
   }
-  dress(p, s) { PARTS.forEach((k, i) => p.hp[k] = s.hp[i] * MERANI.hp[k]); p.firing = !!(s.f & 1); p.boosting = !!(s.f & 2); p.shield = s.f & 8 ? .25 : 0; p.stall = !!(s.f & 16); p.away = !!(s.f & 64); p.boost = s.boost; p.ctl.thr = s.thr; p.ctl.fire = p.firing; p.ctl.aim.copy(s.aim); p.fire = s.f & 128 || p.hp.eng <= 0 ? 1 : 0; }
+  dress(p, s) { PARTS.forEach((k, i) => p.hp[k] = s.hp[i] * p.spec.hp[k]); p.firing = !!(s.f & 1); p.boosting = !!(s.f & 2); p.shield = s.f & 8 ? .25 : 0; p.stall = !!(s.f & 16); p.away = !!(s.f & 64); p.boost = s.boost; p.ctl.thr = s.thr; p.ctl.fire = p.firing; p.ctl.aim.copy(s.aim); p.fire = s.f & 128 || p.hp.eng <= 0 ? 1 : 0; }
   pose(p, dt) { const n = p.net; if (!n || !n.s) return; const clk = this.sim.clk, h = guess(n, clk, p.p), k = Math.exp(-dt / .08); n.off.multiplyScalar(k); n.qo.slerp(I, 1 - k); p.p.add(n.off); p.v.copy(n.s.v).addScaledVector(n.a, h); p.w.copy(n.s.w); turn(n, clk, p.q).premultiply(n.qo).normalize(); const g = this.world.ground(p.p.x, p.p.z); p.agl = p.p.y - g; if (p.agl < 2) p.p.y = g + 2; if (p.shield > 0 && clk - n.s.t > 400) p.shield = 0; }
 
   // every frame, before and after the steps of the rules. left = time not yet stepped (s)
@@ -149,5 +150,5 @@ export class Match {
     if (n > this.scT) { this.scT = n + 1000; this.all({ k: 'sc', t: s.t, clk: s.clk, s: s.planes.map((p) => this.line(p)), o: this.world.orbs.map((o) => +o.t.toFixed(1)) }); }
   }
   // the state of a guest's plane goes on to the others exactly as it came
-  again(d, o, p) { const s = p.net.s, f = { id: p.id, firing: s.f & 1, boosting: s.f & 2, dead: p.dead, shield: s.f & 8 ? 1 : 0, stall: s.f & 16, dry: s.f & 32, auto: s.f & 64, fire: s.f & 128, life: s.life, boost: s.boost, p: s.p, v: s.v, q: s.q, w: s.w, ctl: { aim: s.aim, thr: s.thr }, spec: MERANI, hp: {} }; PARTS.forEach((k, i) => f.hp[k] = s.hp[i] * MERANI.hp[k]); put(d, o, f, s.t); }
+  again(d, o, p) { const s = p.net.s, f = { id: p.id, firing: s.f & 1, boosting: s.f & 2, dead: p.dead, shield: s.f & 8 ? 1 : 0, stall: s.f & 16, dry: s.f & 32, auto: s.f & 64, fire: s.f & 128, life: s.life, boost: s.boost, p: s.p, v: s.v, q: s.q, w: s.w, ctl: { aim: s.aim, thr: s.thr }, spec: p.spec, hp: {} }; PARTS.forEach((k, i) => f.hp[k] = s.hp[i] * p.spec.hp[k]); put(d, o, f, s.t); }
 }

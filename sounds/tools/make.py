@@ -1,5 +1,5 @@
 # Cuts and layers the real recordings in ../raw into src/sounds.bin (mono, 32 kHz, 8-bit mu-law) for the game.
-# File: uint32 length of the JSON, the JSON [{n, at, len, a?, b?}] (a and b = loop points in samples), then the bytes.
+# File: uint32 length of the JSON, the JSON [{n, at, len, r?, a?, b?}] (r = its own rate, 32000 if missing; a and b = loop points in seconds * 32000), then the bytes.
 import numpy as np, pathlib, sys, json, struct
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); from spec import raw, SR, sheet; from find import env, about
 OUT = 32000; L = lambda n, a, b: np.fromfile(raw / f'{n}.f32', np.float32)[int(a * SR):int(b * SR)].astype(np.float64); db = lambda x: 10 ** (x / 20)
@@ -37,11 +37,23 @@ for i, r in enumerate((.84, .94, .76)):
     bits = [(at(S[f'slam{(i + j) % 5}'][0], t), g) for j, (t, g) in enumerate(((.03, .5), (.31 + .05 * i, .26), (.74, .16), (1.22 + .07 * i, .10)))]; y = mix(dur, (w, 1.0), (deep, .95), (fire, .62), *bits); y *= np.minimum(1, (dur - np.arange(len(y)) / SR) / .8) ; S[f'blast{i}'] = (press(y, 2.2),)
 # fuel burning on a plane: a loop of the same real fire
 x = filt(L('674903', 24, 26.3), 60, 6000); w = int(.3 * SR); n = int(1.9 * SR); k = np.linspace(0, 1, w); y = x[w:n + w].copy(); y[-w:] = y[-w:] * np.sqrt(1 - k) + x[:w] * np.sqrt(k); y = np.tanh(y / abs(y).max() * 1.6); S['burn'] = (y / abs(y).max() * .8,)
+# the cannon of the jets: a real burst of the A-10, 63 shots a second, with a crisp blow of the 12.7 mm under every shot, so it is heard from the cockpit too
+def ring(x, n, w): k = np.linspace(0, 1, w); y = x[w:n + w].copy(); y[-w:] = y[-w:] * np.sqrt(1 - k) + x[:w] * np.sqrt(k); return y  # a loop without a seam
+one = filt(cut('239138', 1.27, .05, .02), 160, 9000); one = one + 2.4 * filt(one, 2000); one /= abs(one).max(); gap = SR // 63; n = gap * 57; c0 = filt(L('205582', 79.62, 79.62 + n / SR + .1), 60); c0 = ring(c0, n, int(.06 * SR)); c0 /= np.percentile(abs(c0), 99.5); y = np.concatenate([c0, c0[:gap * 4]]); rn = np.random.default_rng(3)
+for i in range(len(y) // gap): k = i * gap; m = min(len(one), len(y) - k); y[k:k + m] += one[:m] * (.75 + .25 * rn.random()) * 1.1
+g = np.tanh(y / np.percentile(abs(y), 99.5) * 1.7); S['cannon'] = (g / abs(g).max() * .95, gap * 2 / SR, (gap * 2 + n) / SR); t1 = filt(L('205582', 81.0, 81.62), 60, 3000); t1 = np.concatenate([t1, np.zeros(int(.25 * SR))]); far = filt(np.convolve(t1[:int(.12 * SR)], rn.normal(size=int(.7 * SR)) * np.exp(-np.arange(int(.7 * SR)) / SR / .16)), 60, 1500)[:len(t1)]; far = np.concatenate([far, np.zeros(len(t1) - len(far))]); t1 = t1 / abs(t1).max() * np.exp(-np.arange(len(t1)) / SR / .05) + far / abs(far).max() * .55 * np.exp(-np.arange(len(t1)) / SR / .22); S['ctail'] = (press(t1, 1.4, .9),)
+# the jet engine: a real F/A-18 at power, the whistle of its turbine, and the deep tearing roar of the afterburner from a fly-by
+def level(y, drive=0, top=.8): y = y / abs(y).max(); y = np.tanh(y * drive) if drive else y; return y / abs(y).max() * top  # for loops: no fade at the end
+def steady(x): h = int(.05 * SR); e = np.sqrt(np.convolve(x ** 2, np.ones(h) / h, 'same')) + 1e-6; return x / e * e.mean()
+x = steady(filt(L('162445', 49.4, 52.6), 45)); S['jet'] = (level(ring(x, int(2.5 * SR), int(.5 * SR))),); x = steady(filt(L('162445', 24.6, 27.4), 300)); S['whine'] = (level(ring(x, int(2.1 * SR), int(.5 * SR))),)
+x = filt(L('147819', 2.2, 5.1), 30, 260); x = steady(x); x /= abs(x).max(); q = steady(filt(L('162445', 85.4, 88.3), 60, 2600)); q /= abs(q).max(); rag = filt(rn.normal(size=len(x)), 0, 24); rag = np.clip(rag / rag.std(), -1.5, 2.5) * .28 + 1; hiss = filt(rn.normal(size=len(x)), 400, 2600); hiss /= abs(hiss).max(); m = min(len(x), len(q)); x = x[:m] + q[:m] * .8 + hiss[:m] * rag[:m] ** 3 * .55; S['burner'] = (level(ring(x, int(2.2 * SR), int(.5 * SR)), 1.3, .85),)
+for k in ('jet', 'whine', 'burner'): y = S[k][0]; e = abs(y[-1] - y[0]); print(k, 'jump at the seam', round(float(e), 3), 'typical step', round(float(abs(np.diff(y)).mean()), 3))
+SLOW = {'jet': 12000, 'whine': 16000, 'burner': 8000, 'burn': 16000, 'blast0': 16000, 'blast1': 16000, 'blast2': 16000}  # low sounds do not need more, and the page stays small
 def ulaw(x): m = np.log1p(255 * np.minimum(1, abs(x))) / np.log(256); return np.round(np.sign(x) * m * 127 + 128).clip(0, 255).astype(np.uint8)
 J, D, at = [], [], 0
 for n, v in S.items():
-    z = rate(v[0], SR / OUT); q = ulaw(z); d = {'n': n, 'at': at, 'len': len(q)}
+    o = SLOW.get(n, OUT); z = rate(v[0], SR / o); q = ulaw(z); d = {'n': n, 'at': at, 'len': len(q), **({'r': o} if o != OUT else {})}
     if len(v) > 1: d['a'], d['b'] = round(v[1] * OUT), round(v[2] * OUT)
-    J.append(d); D.append(q.tobytes()); at += len(q); bnd, tn, l, ms = about(v[0]); e10 = env(v[0], 10); print(f'{n:6} {len(q) / OUT:.2f}s  energy % <200 -600 -2k -6k -20k {bnd}  rms first 80 ms {20 * np.log10(np.sqrt((v[0][:3840] ** 2).mean())):.1f} dB  tones {tn[:5]}  -20 dB after {ms} ms', d.get('a', ''), d.get('b', ''))
+    J.append(d); D.append(q.tobytes()); at += len(q); bnd, tn, l, ms = about(v[0]); e10 = env(v[0], 10); print(f'{n:6} {len(q) / o:.2f}s  energy % <200 -600 -2k -6k -20k {bnd}  rms first 80 ms {20 * np.log10(np.sqrt((v[0][:3840] ** 2).mean())):.1f} dB  tones {tn[:5]}  -20 dB after {ms} ms', d.get('a', ''), d.get('b', ''))
 j = json.dumps(J, separators=(',', ':')).encode(); out = pathlib.Path(__file__).resolve().parents[2] / 'src' / 'sounds.bin'; out.write_bytes(struct.pack('<I', len(j)) + j + b''.join(D)); print('sounds.bin', round(out.stat().st_size / 1024), 'KB')
-if len(sys.argv) > 1: g, a_, b_ = S['gun']; sheet([('gun, looped twice, then tail', np.concatenate([g[:int(b_ * SR)], g[int(a_ * SR):int(b_ * SR)], S['tail'][0]])), ('hits', np.concatenate([S[f'hit{i}'][0] for i in range(6)])), ('slams', np.concatenate([S[f'slam{i}'][0] for i in range(5)])), ('zips', np.concatenate([S[f'zip{i}'][0] for i in range(4)])), *[(f'blast{i}', S[f'blast{i}'][0]) for i in range(3)], ('burn twice', np.concatenate([S['burn'][0]] * 2))], sys.argv[1])
+if len(sys.argv) > 1: g, a_, b_ = S['gun']; sheet([('gun, looped twice, then tail', np.concatenate([g[:int(b_ * SR)], g[int(a_ * SR):int(b_ * SR)], S['tail'][0]])), ('hits', np.concatenate([S[f'hit{i}'][0] for i in range(6)])), ('slams', np.concatenate([S[f'slam{i}'][0] for i in range(5)])), ('zips', np.concatenate([S[f'zip{i}'][0] for i in range(4)])), *[(f'blast{i}', S[f'blast{i}'][0]) for i in range(3)], ('burn twice', np.concatenate([S['burn'][0]] * 2)), ('cannon, looped twice, then tail', np.concatenate([S['cannon'][0]] * 2 + [S['ctail'][0]])), *[(k + ' twice', np.concatenate([S[k][0]] * 2)) for k in ('jet', 'whine', 'burner')]], sys.argv[1])
