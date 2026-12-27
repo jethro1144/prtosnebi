@@ -1,7 +1,7 @@
 # The new screens with a real mouse and keyboard: keys are changed and work in the fight, loudness and view are kept, the task of the day pays once, results, my fights. Usage: flow_test.py keys|day
-import json, pathlib, sys
+import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
-here = pathlib.Path(__file__).parent; url = (here.parent / 'dist' / 'index.html').resolve().as_uri(); bad = []; part = sys.argv[1]
+here = pathlib.Path(__file__).parent; url = (here.parent / os.environ.get('PAGE', 'dist') / 'index.html').resolve().as_uri(); bad = []; part = sys.argv[1]
 def check(name, a, b): print('ok ' if a == b else 'BAD', name, a if a == b else f'{a} instead of {b}'); a == b or bad.append(name)
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); c = b.new_context(viewport={'width': 1366, 'height': 700}, permissions=['clipboard-read', 'clipboard-write']); pg = c.new_page(); errs = []; pg.set_default_timeout(6000)
