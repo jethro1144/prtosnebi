@@ -59,15 +59,19 @@ function fly(sim, m, dt, W) {
 export function late(sim, m, s) { const dt = 1 / 60, W = sim.world; for (let t = Math.min(s, .6); t > 0 && !m.gone; t -= dt) if (fly(sim, m, Math.min(dt, t), W)) { sim.mis = sim.mis.filter((x) => x !== m); return; } m.p0.copy(m.p); }
 // the owner of the target says where the missile really is; the picture slides there. eye: 1 = follows the plane, 2 = a flare, 0 = nothing
 export function put(m, p, v, eye) { m.fix = p.sub(m.p); if (m.fix.lengthSq() > 9e4) { m.p.add(m.fix); m.p0.copy(m.p); m.fix.set(0, 0, 0); } m.v.copy(v); m.blind = !eye; if (eye === 1) m.lost = 0; }
-export function over(sim, m, how, at) { if (m.gone) return; m.gone = true; sim.mis = sim.mis.filter((x) => x !== m); if (at) m.p.copy(at); if (how === 'hit') { m.by.mhits = (m.by.mhits | 0) + 1; m.tg.lastW = 'mis'; sim.emit('blast', { p: m.tg, by: m.by }); } sim.emit('mend', { m, how, at: m.p.clone(), p: m.tg }); }
+// n: the damage it did, told by the one who was hit
+export function over(sim, m, how, at, n = 0) { if (m.gone) return; m.gone = true; sim.mis = sim.mis.filter((x) => x !== m); if (at) m.p.copy(at); if (how === 'hit') { m.by.mhits = (m.by.mhits | 0) + 1; m.tg.lastW = 'mis'; sim.emit('blast', { p: m.tg, by: m.by, n: sim.deal(m.by, n) }); } sim.emit('mend', { m, how, at: m.p.clone(), p: m.tg }); }
 // the last word on a missile; how: hit, flare, ground, out
 export function end(sim, m, how) {
-  m.gone = true; const p = m.tg; sim.emit('mend', { m, how, at: m.p.clone(), p }); sim.onMend?.(m, how); if (how === 'hit') strike(sim, p, m); else if (!p.dead && p.life === m.life && m.near < 1500) { p.evaded = (p.evaded | 0) + 1; sim.emit('evade', { p, m }); }
+  m.gone = true; const p = m.tg, B = how === 'hit' ? blow(sim, p, m) : null; sim.emit('mend', { m, how, at: m.p.clone(), p }); sim.onMend?.(m, how, B ? B.n : 0); if (how === 'hit') { if (B) strike(sim, p, m, B); } else if (!p.dead && p.life === m.life && m.near < 1500) { p.evaded = (p.evaded | 0) + 1; sim.emit('evade', { p, m }); }
 }
 // a hit tears at the part it came to and at the body next to it
-function strike(sim, p, m) {
-  if (p.dead || p.shield > 0 || !p.mine) return; a.copy(m.v).sub(p.v).normalize().applyQuaternion(qi.copy(p.q).conjugate()); const part = Math.abs(a.x) > .62 ? a.x < 0 ? 'wr' : 'wl' : a.z < 0 ? sim.R() < .55 ? 'eng' : 'tail' : 'hull', k = (.85 + .3 * sim.R()) * (p.human && !m.by.human ? .4 + .6 * sim.level.hit : 1) * (m.k || 1), by = m.by === p ? null : m.by;
-  p.sinceHit = 0; p.lastW = 'mis'; m.by.mhits = (m.by.mhits | 0) + 1; sim.emit('blast', { p, by }); sim.hurt(p, part, MIS.dmg * k, by, m.p); if (!p.dead) sim.hurt(p, 'hull', MIS.hull * k, by, m.p);
+function blow(sim, p, m) {
+  if (p.dead || p.shield > 0 || !p.mine) return null; a.copy(m.v).sub(p.v).normalize().applyQuaternion(qi.copy(p.q).conjugate()); const part = Math.abs(a.x) > .62 ? a.x < 0 ? 'wr' : 'wl' : a.z < 0 ? sim.R() < .55 ? 'eng' : 'tail' : 'hull', k = (.85 + .3 * sim.R()) * (p.human && !m.by.human ? .4 + .6 * sim.level.hit : 1) * (m.k || 1), by = m.by === p ? null : m.by;
+  const n = sim.worth(p, part, MIS.dmg * k), to = part === 'eng' && p.hp.eng <= 0 ? 'hull' : part, falls = to !== 'eng' && p.hp[to] <= n; return { part, k, by, n: n + (falls ? 0 : MIS.hull * k) };
+}
+function strike(sim, p, m, { part, k, by, n }) {
+  p.sinceHit = 0; p.lastW = 'mis'; m.by.mhits = (m.by.mhits | 0) + 1; sim.emit('blast', { p, by, n: sim.deal(by, n) }); sim.hurt(p, part, MIS.dmg * k, by, m.p); if (!p.dead) sim.hurt(p, 'hull', MIS.hull * k, by, m.p);
 }
 // what comes at this plane: the nearest missile that still follows it
 export function threat(sim, p) { let o = null, bt = 99; for (const m of sim.mis) if (m.tg === p && !m.gone && m.eye === p) { const t = eta(m, p); if (t < bt) { bt = t; o = m; } } return o ? { m: o, t: bt, r: o.p.distanceTo(p.p) } : null; }
