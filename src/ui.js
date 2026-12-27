@@ -9,6 +9,7 @@ import { EMBLEMS, PAINTS, ARMS, EXTRA, SMOKES, NEWS, TOP, XP, need, levelOf, ope
 import { LAST, totals, fallen, compare, advice, taskOf, dayOf } from './diary.js';
 import { ACTIONS, PLAIN_KEYS, nameOf, codeOf, barred, bind } from './keys.js';
 import { medal, dial, ring, chevron } from './badge.js';
+import { NAMES } from './gfx.js';
 export const $ = (s) => document.querySelector(s);
 const HOME = 'https://jethro1144.github.io/prtosnebi/';
 export const WHY = {
@@ -89,7 +90,15 @@ export const ui = {
   opts(paused) {
     $('#oback').hidden = !paused; const o = A.opt, at = (k, d = 1) => ({ get: () => o[k], set: (v) => A.set(k, d ? +v.toFixed(3) : v) }); $('#omouse').replaceChildren(slider('მგრძნობელობა', 'sens', 2.5, { get: () => o.sens, set: (v) => A.set('sens', Math.max(.05, v)) }), slider('მიახლოებისას', 'zsens', 2, { get: () => o.zsens, set: (v) => A.set('zsens', Math.max(.05, v)) }), flip('ვერტიკალი შებრუნებული', 'inv', o.inv, (v) => A.set('inv', v)));
     $('#osound').replaceChildren(slider('საერთო', 'vol', 1, at('vol')), slider('ძრავა და ქარი', 'vEng', 1, at('vEng')), slider('იარაღი და მოხვედრა', 'vGun', 1, at('vGun')), slider('გაფრთხილებები', 'vWarn', 1, at('vWarn')));
-    $('#oview').replaceChildren(choice('წარწერების ზომა', { small: 'პატარა', mid: 'საშუალო', big: 'დიდი' }, o.hud, (k) => A.set('hud', k), false), choice('გრაფიკა', { low: 'დაბალი', mid: 'საშუალო', high: 'მაღალი' }, o.gfx, (k) => A.set('gfx', k), false), flip('ფერები დალტონიკისთვის', 'cb', o.cb, (v) => A.set('cb', v)), flip('კადრების მთვლელი (FPS)', 'fps', o.fps, (v) => A.set('fps', v)), flip('ბრძოლა მთელ ეკრანზე', 'full', o.full, (v) => A.set('full', v)), el('p', { textContent: 'მთელ ეკრანზე ბრაუზერი Ctrl + W-ზე ჩანართს არ ხურავს.' })); this.keys();
+    $('#oview').replaceChildren(choice('წარწერების ზომა', { small: 'პატარა', mid: 'საშუალო', big: 'დიდი' }, o.hud, (k) => A.set('hud', k), false), choice('გრაფიკა', NAMES, o.gfx, (k) => { A.set('gfx', k); this.card(); }, false), el('p', { id: 'ocard' }), flip('ფერები დალტონიკისთვის', 'cb', o.cb, (v) => A.set('cb', v)), flip('კადრების მთვლელი (FPS)', 'fps', o.fps, (v) => A.set('fps', v)), flip('ბრძოლა მთელ ეკრანზე', 'full', o.full, (v) => A.set('full', v)), el('p', { textContent: 'მთელ ეკრანზე ბრაუზერი Ctrl + W-ზე ჩანართს არ ხურავს.' })); this.card(); this.keys();
+  },
+  // which card draws the game and which picture it has got
+  card() { const c = A.card; $('#ocard').textContent = c.soft ? `ვიდეობარათი არ მუშაობს, ხატავს პროცესორი. ახლა: ${NAMES[c.now]}.` : `${c.name || 'ვიდეობარათი უცნობია'}. ახლა: ${NAMES[c.now]}.`; },
+  slow() { $('#slow').hidden = false; },
+  // the picture cannot be drawn at all: say why and what to do
+  broken(why) {
+    const L = $('#load'), step = (...t) => el('li', {}, ...t), b = (t) => el('b', { textContent: t }), again = el('button', { type: 'button', class: 'go', onclick: () => location.reload() }, el('span', { textContent: 'თავიდან ცდა' })); L.hidden = false; L.className = 'bad'; $('#top').hidden = $('#fleet').hidden = true; for (const s of $$('.screen')) s.hidden = true;
+    L.replaceChildren(...why === 'lost' ? [el('h2', { textContent: 'ვიდეობარათი გაითიშა' }), el('p', { textContent: 'ბრაუზერმა თამაშს ვიდეობარათი წაართვა. ასე ხდება, როცა მეხსიერება არ ყოფნის ან დრაივერი თავიდან ირთვება. დახურე ზედმეტი ჩანართები და სცადე თავიდან.' })] : [el('h2', { textContent: '3D გრაფიკა ვერ ჩაირთო' }), el('p', { textContent: 'ბრაუზერი თამაშს ვიდეობარათს (WebGL 2) არ აძლევს. სცადე ასე:' }), el('ol', {}, step('Chrome-ში ან Edge-ში გახსენი Settings, მერე System, და ჩართე ', b('Use graphics acceleration when available'), '. ბრაუზერი დახურე და თავიდან გახსენი.'), step('განაახლე ბრაუზერი და ვიდეობარათის დრაივერი.'), step('თუ ეს არ შველის, გახსენი თამაში სხვა ბრაუზერში.'))], again); again.focus();
   },
   keys(say = 'დააჭირე ღილაკს და აირჩიე ახალი.') { const K = A.opt.keys; $('#oksay').textContent = say; $('#okback').hidden = Object.keys(PLAIN_KEYS).every((a) => K[a] === PLAIN_KEYS[a]); $('#okback').onclick = () => { A.set('keys', { ...PLAIN_KEYS }); this.keys('საწყისი ღილაკები დაბრუნდა.'); }; $('#okeys').replaceChildren(...Object.entries(ACTIONS).map(([a, [t]]) => { const b = el('button', { type: 'button', class: 'key', textContent: nameOf(K[a]), 'aria-label': `${t}: ${nameOf(K[a])}. შეცვლა`, onclick: () => this.listen(a, b) }); b.dataset.a = a; return el('div', { class: 'row' }, el('span', { textContent: t }), b); })); },
   // waits for the next key or mouse button and gives it to this action
