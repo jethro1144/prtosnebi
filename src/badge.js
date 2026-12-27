@@ -2,6 +2,9 @@
 const T = Math.PI * 2, pt = (r, a) => [r * Math.sin(a), -r * Math.cos(a)].map((x) => +x.toFixed(2)).join(' ');
 export const arc = (r, a, b) => `M${pt(r, a)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(r, b)}`;
 export const medal = (icon, shut) => `<svg class="medal" viewBox="-11 -11 22 22" aria-hidden="true"><circle r="10.4" class="face"/>${['wr', 'wl', 'tail', 'hull', 'eng'].map((k) => icon[k].map((L) => `<polygon points="${L.map((p) => p.join()).join(' ')}"/>`).join('')).join('')}${shut ? '<g class="lock"><path d="M-1.9-.6v-1.5a1.9 1.9 0 0 1 3.8 0v1.5"/><rect x="-2.8" y="-.6" width="5.6" height="4.3" rx=".7"/></g>' : ''}</svg>`;
+// the three ways to play: one plane, a flight of three, two screens on one cable
+const shape = (icon, x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})">${['wr', 'wl', 'tail', 'hull', 'eng'].map((n) => icon[n].map((L) => `<polygon points="${L.map((p) => p.join()).join(' ')}"/>`).join('')).join('')}</g>`;
+export const way = (k, icon) => `<svg class="way" viewBox="-14 -8.4 28 16.8" aria-hidden="true">${k === 'solo' ? shape(icon, 0, -.2, .92) : k === 'net' ? shape(icon, 0, -3.1, .56) + shape(icon, -7.6, 2.9, .56) + shape(icon, 7.6, 2.9, .56) : [-7, 7].map((x) => `<path d="M${x - 5.6}-6.6h11.2v8.4H${x - 5.6}zM${x} 1.8v5"/>` + shape(icon, x, -2.4, .36)).join('') + '<path d="M-11 6.8h22"/>'}</svg>`;
 // n cells, m of them full
 export function dial(n, m, text) { const g = n > 1 ? .09 : 0; let s = '<circle r="48" class="face"/>'; for (let i = 0; i < n; i++) s += `<path d="${arc(35, i / n * T + g, n > 1 ? (i + 1) / n * T - g : T * .9999)}" class="${i < m ? 'cell on' : 'cell'}"/>`; return `<svg class="dial" viewBox="-50 -50 100 100" aria-hidden="true">${s}<text y="13" text-anchor="middle">${text}</text></svg>`; }
 // a and b: 0..1 of the way to the next level, before and after a fight

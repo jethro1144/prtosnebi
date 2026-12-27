@@ -7,7 +7,7 @@ import { cleanGear } from './gear.js';
 import { clamp } from './world.js';
 import { MIS, FLARE, shell, drop, late, put as mput, over } from './missile.js';
 
-export const VER = 8, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
+export const VER = 9, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
 const MODES = ['ffa', 'coop', 'teams'], LEV = ['easy', 'normal', 'hard'], WHY = ['ground', 'ram', ...PARTS], num = (x, a, b, d = a) => Number.isFinite(x) ? clamp(x, a, b) : d;
 export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14).trim();
 
@@ -59,8 +59,8 @@ export class Match {
   }
   lobby() { if (!this.host) return; this.phase = 'lobby'; this.sim = null; this.room(); }
   whole() { const s = this.sim, b = new ArrayBuffer(SIZE), d = new DataView(b); return { k: 'start', cfg: { age: s.age, mode: s.mode, level: s.lev, goal: s.goal, seed: 1 }, t: s.t, clk: s.clk, orbs: this.world.orbs.map((o) => +o.t.toFixed(1)), mis: s.mis.filter((m) => !m.gone).map((m) => this.shot(m)), over: s.over && { team: s.over.team, top: s.over.top.id }, planes: s.planes.map((p) => { put(d, 0, p, s.clk); return { id: p.id, owner: p.owner, name: p.name, look: p.look, gear: p.gear, kind: p.spec.id, team: p.team, human: p.human, torn: p.torn, gone: p.gone, sc: this.line(p), st: [...new Uint8Array(b)] }; }) }; }
-  line(p) { return [p.id, p.kills, p.deaths, p.assists, p.shots, p.hits]; }
-  score(L) { for (const [id, k, d, a, s, h] of L) { const p = this.sim.by(id); if (!p) continue; p.kills = k | 0; p.deaths = d | 0; p.assists = a | 0; if (!p.mine) { p.shots = s | 0; p.hits = h | 0; } } }
+  line(p) { return [p.id, p.kills, p.deaths, p.assists, p.shots, p.hits, p.killT]; }
+  score(L) { for (const [id, k, d, a, s, h, t] of L) { const p = this.sim.by(id); if (!p) continue; p.killT = num(t, 0, 1e4); p.kills = k | 0; p.deaths = d | 0; p.assists = a | 0; if (!p.mine) { p.shots = s | 0; p.hits = h | 0; } } }
 
   build(cfg, L) {
     const s = this.sim = new Sim(this.world, { ...cfg, list: L.map((p) => ({ ...p, mine: this.host ? !p.human || p.owner === this.me.id : p.human && p.owner === this.me.id })), auth: this.host, net: true }); s.clk = this.now(); s.me = s.planes.find((p) => p.human && p.owner === this.me.id) || null; this.hits = [];

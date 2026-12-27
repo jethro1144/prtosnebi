@@ -1,12 +1,13 @@
 # Plays in a headless Chromium with mouse events, takes pictures of the fight and measures the frame time with 16 planes. Usage: play_test.py look|speed
 import pathlib, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; part = sys.argv[1]
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'])
     pg = b.new_page(viewport={'width': 1920, 'height': 1080}); errs = []; pg.set_default_timeout(40000)
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); pg.wait_for_function('window.__fr && window.__fr.state === "menu"'); pg.add_script_tag(path=str(here / 'pilot.js'))
+    pg.goto((here.parent / 'dist' / 'index.html').resolve().as_uri()); enter(pg); pg.add_script_tag(path=str(here / 'pilot.js'))
     shot = lambda name: (pg.evaluate("() => __fr.frame(performance.now(), false)"), pg.screenshot(path=str(here / 'shots' / name), type='jpeg', quality=86), print(name, pg.evaluate("() => { const m = __fr.sim.me; return { lock: m.lock && m.lock.name, aimed: m.aimed, firing: m.firing, target: __fr.hud.cur && [__fr.hud.cur.name, Math.round(__fr.hud.cur.p.distanceTo(m.p))] } }")))
     if part == 'look':
         pg.evaluate("() => { window.requestAnimationFrame = () => 0; Object.assign(__fr.opt, { level: 'normal', mode: 'ffa', bots: 4 }); __fr.play(); T.play(60, 10, () => { const m = __fr.sim.me, q = __fr.hud.cur; return q && __fr.sim.t > 6 && !m.lock && q.p.distanceTo(m.p) < 650 && q.v.clone().normalize().dot(m.v.clone().normalize()) < .5; }); }"); shot('v1.jpg')

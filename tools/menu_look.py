@@ -1,10 +1,11 @@
 # Pictures of the menu with a chosen plane: menu_look.py <width> <height> <plane,plane> [screen] [plane to compare] ; prints what does not fit
 import pathlib, sys
 from playwright.sync_api import sync_playwright
+from door import enter
 here = pathlib.Path(__file__).parent; W, H = int(sys.argv[1]), int(sys.argv[2]); L = sys.argv[3].split(','); scr = sys.argv[4] if len(sys.argv) > 4 else 'menu'; other = sys.argv[5] if len(sys.argv) > 5 else ''
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); pg = b.new_page(viewport={'width': W, 'height': H}); errs = []; pg.set_default_timeout(40000); pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text[:300]) if m.type in ('error', 'warning') else None); url = (here.parent / 'dist' / 'index.html').resolve().as_uri()
-    pg.goto(url); pg.wait_for_function('window.__fr && window.__fr.state === "menu"'); pg.evaluate("localStorage.prtosnebi = JSON.stringify({ xp: 7000, kind: 'elva', name: 'ლაშა' })"); pg.goto('about:blank'); pg.goto(url); pg.wait_for_function('window.__fr && window.__fr.state === "menu"')
+    pg.goto(url); enter(pg); pg.evaluate("localStorage.prtosnebi = JSON.stringify({ xp: 7000, kind: 'elva', name: 'ლაშა' })"); pg.goto('about:blank'); pg.goto(url); enter(pg)
     if scr != 'menu': pg.locator('#nav button').nth(['menu', 'hangar', 'log', 'opts'].index(scr)).click()
     for k in L:
         pg.locator(f'#jets [value={k}]').click(); pg.mouse.move(5, H // 2); pg.evaluate("document.activeElement.blur()")
