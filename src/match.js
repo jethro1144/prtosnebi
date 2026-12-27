@@ -7,7 +7,7 @@ import { cleanGear } from './gear.js';
 import { clamp } from './world.js';
 import { MIS, FLARE, shell, drop, late, put as mput, over } from './missile.js';
 
-export const VER = 6, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
+export const VER = 7, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
 const MODES = ['ffa', 'coop', 'teams'], LEV = ['easy', 'normal', 'hard'], WHY = ['ground', 'ram', ...PARTS], num = (x, a, b, d = a) => Number.isFinite(x) ? clamp(x, a, b) : d;
 export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14).trim();
 

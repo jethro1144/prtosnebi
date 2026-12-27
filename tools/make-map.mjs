@@ -14,6 +14,10 @@ const dist = (poly, max) => { const D = new Float32Array(n2).fill(max), c = Math
 const canyon = path([[-8600, 4700], [-6700, 4300], [-5200, 3500], [-3900, 4350], [-2500, 3600], [-1000, 4250], [350, 3500], [1700, 4050], [2850, 3200], [3250, 2000], [2500, 900], [1500, 350]]), river = path([[-10200, -1200], [-7600, -300], [-5600, 700], [-3900, 100], [-2300, 500], [-900, 250]]), east = path([[1500, 0], [3600, 350], [5600, -300], [7600, 500], [10200, 100]]);
 const DC = dist(canyon, 1700), DR = dist(river, 420), DE = dist(east, 420); log('paths');
 const vc = (x) => 520 * Math.sin(x / 2700) + 220 * Math.sin(x / 1200 + 1);
+// the mountain that stands in the lake: a high horn, a lower one, a gate between them (MOUNT in world.js knows the same places), long ribs that run down to the water
+const rib = (x, z, X, Z, h, R, p, n, s) => { const a = Math.atan2(z - Z, x - X), d = Math.hypot(x - X, z - Z), t = d / R, k = 1 + (.15 * Math.sin(a * n + s) + .09 * Math.sin(a * (2 * n - 1) + s * 2.3)) * clamp(t * 2.2); return h * Math.pow(clamp(1 - t * k), p); };
+const peaks = (x, z) => { const u = x + 150 * fbm(x / 420 + 21, z / 420 + 4, 4), v = z + 150 * fbm(x / 420 + 71, z / 420 + 33, 4); return Math.max(rib(u, v, 20, 120, 1960, 1290, 1.3, 5, 1), rib(u, v, 1080, 640, 1240, 760, 1.2, 4, 2.4), rib(u, v, -1560, 760, 470, 300, 1.1, 3, 0), rib(u, v, 420, -1330, 380, 260, 1.1, 3, 1.7)); };
+const PK = new Float32Array(n2);
 const horn = (x, z, X, Z, h, w) => { const d = Math.hypot(x - X, z - Z); return h * Math.exp(-Math.pow(d / w, .85)); };
 for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) {
   const x0 = i * CELL - HALF, z0 = j * CELL - HALF, x = x0 + 420 * fbm(x0 / 2100, z0 / 2100, 3), z = z0 + 420 * fbm(x0 / 2100 + 50, z0 / 2100 + 9, 3), dv = z - vc(x), ad = Math.abs(dv), north = dv < 0 ? 1.18 : .8;
@@ -22,7 +26,7 @@ for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) {
   if (h > 950) h = 950 + (h - 950) * .42; const up = Math.max(horn(x0, z0, -700, -4560, 1780, 700), horn(x0, z0, -60, -4720, 1660, 620)); h = Math.max(h, h * .4 + up * (.80 + .34 * ridge(x0 / 620 + 3, z0 / 620, 5) + .12 * fbm(x0 / 200, z0 / 200, 3)));
   // canyon country: a tilted plateau cut by a gorge
   const pl = 1 - sstep(700, 1650, DC[k]), low = sstep(900, 2500, z0); h = lerp(h, lerp(h, 330 + 70 * fbm(x / 1400, z / 1400, 4) + 40 * Math.max(0, fbm(x / 500, z / 500, 3)), .82), pl * low);
-  H[k] = h;
+  const pk = PK[k] = peaks(x0, z0); if (pk > 0) h = Math.max(h * (1 - sstep(0, 120, pk)), pk * (.70 + .50 * ridge(x0 / 700 + 11, z0 / 700 + 3, 6)) + 34 * fbm(x0 / 170, z0 / 170, 4) * sstep(30, 260, pk)); H[k] = h;
 }
 log('shape');
 { // rain: droplets carry rock from the slopes to the valleys
@@ -40,13 +44,13 @@ log('shape');
   }
   for (let k = 0; k < n2; k++) H[k] = M[k] / S;
 }
-for (let it = 0; it < 26; it++) for (let k = N; k < n2 - N; k++) for (const o of [1, -1, N, -N]) { const d = H[k] - H[k + o]; if (d > 23) { const q = (d - 23) * .2; H[k] -= q; H[k + o] += q; } } // loose rock slides until it holds
+for (let it = 0; it < 26; it++) for (let k = N; k < n2 - N; k++) for (const o of [1, -1, N, -N]) { const d = H[k] - H[k + o], hold = PK[k] > 40 ? 31 : 23; if (d > hold) { const q = (d - hold) * .2; H[k] -= q; H[k + o] += q; } } // loose rock slides until it holds
 log('erosion');
 for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { // water after the rain, so nothing fills it up
   const x = i * CELL - HALF, z = j * CELL - HALF, w = fbm(x / 420, z / 420, 4); let h = Math.max(H[k], 5 + 5 * w);
   const cw = 62 + 26 * w, wall = 95 + 60 * w, low = sstep(1900, 3000, z); h = lerp(-7, h, lerp(sstep(26, 190, DC[k]), sstep(cw, cw + wall, DC[k]), low)); // steep walls in the south, soft banks in the valley
   h = lerp(-5, h, sstep(24, 230, DR[k] + 30 * w)); h = lerp(-5, h, sstep(24, 230, DE[k] + 30 * w));
-  const lk = Math.hypot((x - 350) / 2050, (z - 260) / 900) + .34 * w; h = lerp(-32, h, sstep(.72, 1.16, lk)); const is = Math.hypot(x - 950, z - 420); h = Math.max(h, 26 * (1 - sstep(20, 150, is + 40 * w)) - 6); H[k] = h;
+  const lk = Math.hypot((x - 280) / 2900, (z - 200) / 2330) + .26 * w, pk = PK[k]; h = lerp(-32, h, Math.max(sstep(.74, 1.08, lk), sstep(6, 90, pk + 30 * w))); H[k] = h;
 }
 const slope = (i, j) => { const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1), c = Math.max(0, j - 1), d = Math.min(N - 1, j + 1); return Math.hypot(H[j * N + b] - H[j * N + a], H[d * N + i] - H[c * N + i]) / 2 / CELL; }, at = (x, y) => { const i = clamp(x, 0, N - 1.001), j = clamp(y, 0, N - 1.001), a = i | 0, b = j | 0, u = i - a, v = j - b, k = b * N + a; return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + N] * (1 - u) + H[k + N + 1] * u) * v; };
 const h2 = N / 2, sh = new Uint8Array(h2 * h2), ao = new Uint8Array(h2 * h2), fl = new Uint8Array(h2 * h2), fo = new Uint8Array(h2 * h2), sl = Math.hypot(SUN[0], SUN[2]), sx = SUN[0] / sl, sz = SUN[2] / sl, tan = SUN[1] / sl; let mx = 0; for (const v of H) mx = Math.max(mx, v);

@@ -1,27 +1,36 @@
 // The rules of the fight: flight, guns, damage by parts, bots, score. No drawing and no sound here.
 import { Vector3 as V, Quaternion as Q } from 'three';
-import { clamp, lerp, sstep, rng, R_WARN, R_END, CEIL } from './world.js';
+import { clamp, lerp, sstep, rng, R_WARN, R_END, CEIL, MOUNT } from './world.js';
 import { think } from './bot.js';
 import { MERANI, KINDS, ERAS, era, fits } from './planes.js';
 import { tuned, cleanGear } from './gear.js';
-import { arm, weapons, missiles } from './missile.js';
+import { arm, weapons, missiles, sees } from './missile.js';
 
 export const G = 9.81, WIN = 10, TIME = 360, MAX = 16;
 export const PARTS = ['eng', 'wl', 'wr', 'tail', 'hull'];
 export { MERANI };
 export const TANK = .45; // below this share of the body's health the fuel tank burns
 // the bots. fire: seconds between their missiles; see: how early they turn away from one, flare: how early they drop a flare (s before it comes), wit: how often they think of it
-export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5, soft: 1.35, fire: 55, salvo: 0, see: 1.3, flare: .9, wit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75, soft: 1.2, fire: 17, salvo: .35, see: 2.2, flare: 1.6, wit: .8 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1, soft: 1, fire: 9, salvo: .75, see: 3, flare: 1.9, wit: 1 } };
+export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5, soft: 1.35, fire: 55, salvo: 0, see: 1.3, flare: .9, wit: .5, hide: 0, brake: 0, pull: 0 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75, soft: 1.2, fire: 17, salvo: .35, see: 1.9, flare: 1.5, wit: .7, hide: .45, brake: .5, pull: 0 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1, soft: 1, fire: 9, salvo: .75, see: 2, flare: 1.7, wit: .75, hide: .8, brake: 1, pull: .5 } };
 export const NAMES = ['ელვარე', 'გრიგალი', 'ნიავი', 'ზვირთი', 'მეხი', 'ქარბუქი', 'ალმასი', 'შევარდენი'];
 // Help with aiming. cone: how far from the nose the guns can follow the cross (radians); how many metres around the mark count as "on it" is in planes.js (wide);
 // stay: how much the aim turns together with the mark; pull: how much the guns correct the last bit.
 export const AIM = { cone: .08, stay: .4, pull: .7 };
+// The hands of the pilot. hold: near an enemy the bank stays where the turn left it (seconds it stays after the last one), calm: how fast the wings go level when nobody is near;
+// pull: W pulls this many times harder than the mouse, paid with speed; brake: what S takes off (m/s² at full speed, times the pace of the plane)
+export const HANDS = { hold: 1.5, calm: .22, pull: 1.3, brake: 28 };
 
 // Who flies: people and bots with their teams. ffa = everyone alone, coop = people against bots, teams = two sides, bots even them out.
 // In a modern fight everybody flies a jet, in a classic one „მერანი“.
 export function roster(mode, people, bots, age = 'new') {
   const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, gear: p.gear, kind: fits(age, p.kind), human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
-  for (let i = 0; i < bots && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], gear: [i % 7, [0, 1, 0, 2, 3, 0, 1, 2][i % 8]], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
+  for (let i = 0; i < evenBots(mode, people.length, bots) && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], gear: [i % 7, [0, 1, 0, 2, 3, 0, 1, 2][i % 8]], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
+}
+// two teams are never one plane short: with an odd number in the air one more bot comes (or one stays at home, when there are eight)
+export const evenBots = (mode, people, bots) => mode !== 'teams' || !bots || (people + bots) % 2 === 0 ? bots : bots < 8 ? bots + 1 : bots - 1;
+// is the ground coming? 0 = no, 1 = flat ground below, 2 = a wall ahead (told about earlier, because one has to turn away from it). Looks along the flight, along its bend, and where the mouse asks to go
+export function ahead(W, p) {
+  const v = p.speed, A = p.ctl.aim; for (const t of [.35, .7, 1.05, 1.4, 1.75, 2.1, 2.8, 3.5]) for (const k of [0, 1, 2]) { if (k && t > (k === 1 ? 1.8 : 2.9)) continue; const h = k === 1 ? t * t / 2 : 0, u = k === 2 ? Math.min(t, .6) : t, w = k === 2 ? (t - u) * v : 0, x = p.p.x + p.v.x * u + p.a.x * h + A.x * w, y = p.p.y + p.v.y * u + p.a.y * h + A.y * w, z = p.p.z + p.v.z * u + p.a.z * h + A.z * w, g = W.ground(x, z), wall = g > p.p.y - 40; if (y < g + 6 && (wall || !k && t < 2.2)) return wall ? 2 : 1; } return 0;
 }
 export const goalFor = (mode, n) => mode === 'ffa' ? WIN : WIN + 5 * Math.max(0, (mode === 'coop' ? n : Math.ceil(n / 2)) - 1);
 
@@ -29,7 +38,7 @@ const a = new V(), b = new V(), c = new V(), d = new V(), e = new V(), qi = new 
 export const fwd = (q, o) => o.set(0, 0, -1).applyQuaternion(q);
 
 export class Plane {
-  constructor(id, name, spec, human) { this.id = id; this.name = name; this.spec = spec; this.human = human; this.team = id; this.look = 0; this.owner = 0; this.mine = true; this.life = 0; this.net = null; this.a = new V(); this.ld = new V(); this.aimed = false; this.p = new V(); this.p0 = new V(); this.v = new V(0, 0, -100); this.q = new Q(); this.q0 = new Q(); this.w = new V(); this.hp = {}; this.ctl = { aim: new V(0, 0, -1), roll: 0, fire: false, boost: false, thr: 1 }; this.kills = 0; this.deaths = 0; this.hits = 0; this.shots = 0; this.assists = 0; this.ai = {}; this.dmgBy = new Map(); this.fix(); }
+  constructor(id, name, spec, human) { this.id = id; this.name = name; this.spec = spec; this.human = human; this.team = id; this.look = 0; this.owner = 0; this.mine = true; this.life = 0; this.net = null; this.a = new V(); this.ld = new V(); this.aimed = false; this.p = new V(); this.p0 = new V(); this.v = new V(0, 0, -100); this.q = new Q(); this.q0 = new Q(); this.w = new V(); this.hp = {}; this.ctl = { aim: new V(0, 0, -1), roll: 0, fire: false, boost: false, thr: 1, pull: false, brake: false, hard: false }; this.busy = 0; this.hid = new Set(); this.hidT = 0; this.kills = 0; this.deaths = 0; this.hits = 0; this.shots = 0; this.assists = 0; this.ai = {}; this.dmgBy = new Map(); this.fix(); }
   fix() { arm(this); this.lastW = 'gun'; this.save = this.spec.save || 0; this.burnT = 0; for (const k of PARTS) this.hp[k] = this.spec.hp[k]; this.fire = 0; this.dead = false; this.gone = false; this.heat = 0; this.hot = false; this.gunT = 0; this.boost = 1; this.boostWait = 0; this.boosting = false; this.shield = 3; this.dry = false; this.firing = false; this.lock = null; this.fl = null; this.a.set(0, 0, 0); this.sinceHit = 99; this.g = 1; this.dmgBy.clear(); this.torn = ''; this.cloud = false; }
   get speed() { return this.v.length(); }
   get health() { let s = 0, m = 0; for (const k of PARTS) { s += Math.max(0, this.hp[k]); m += this.spec.hp[k]; } return s / m; }
@@ -64,8 +73,10 @@ export class Sim {
   emit(type, o) { this.ev.push({ type, ...o }); }
   spawn(p, an = null) {
     if (an === null) { let best = 0, bd = -1; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = Math.cos(k) * 2900, z = Math.sin(k) * 2300; let m = 1e9; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); m = Math.min(m, 2600) + this.R() * 500; if (m > bd) { bd = m; best = k; } } an = best; }
-    p.fix(); p.life = p.life + 1 & 255; p.p.set(Math.cos(an) * 2900, 0, Math.sin(an) * 2300); let top = 0; for (let r = 1; r > 0; r -= .1) top = Math.max(top, this.world.ground(p.p.x * r, p.p.z * r) - 1200 * (1 - r)); p.p.y = Math.max(620, top + 220) + this.R() * 120;
-    a.set(-p.p.x, 0, -p.p.z).normalize(); p.v.copy(a).multiplyScalar(p.spec.cruise); p.q.setFromUnitVectors(b.set(0, 0, -1), a); if (Math.abs(a.z - 1) < .001) p.q.setFromAxisAngle(b.set(0, 1, 0), Math.PI); { const h = Math.atan2(-a.x, -a.z); p.q.setFromAxisAngle(b.set(0, 1, 0), h); }
+    const first = this.t === 0; p.fix(); p.life = p.life + 1 & 255; p.p.set(Math.cos(an) * 2900, 0, Math.sin(an) * 2300); let top = 0; for (let r = 1; r > 0; r -= .1) top = Math.max(top, this.world.ground(p.p.x * r, p.p.z * r) - 1200 * (1 - r)); p.p.y = Math.max(620, top + 220) + this.R() * 120;
+    // at the start both sides fly to the same shore of the lake; later everybody comes back towards the nearest enemy, but always past the mountain
+    let gx = MOUNT.x, gz = MOUNT.z, bd = 1e9; for (let i = 0; i < 12; i++) { const k = i / 12 * 6.283, x = MOUNT.x + Math.cos(k) * 1900, z = MOUNT.z + Math.sin(k) * 1900, dx = x - p.p.x, dz = z - p.p.z, L = Math.hypot(dx, dz), u = clamp(((MOUNT.x - p.p.x) * dx + (MOUNT.z - p.p.z) * dz) / L / L), off = Math.hypot(p.p.x + dx * u - MOUNT.x, p.p.z + dz * u - MOUNT.z); if (off < 1500 || L < 500) continue; let m = 0; if (first) m = Math.hypot(x - MOUNT.x, z - MOUNT.z - 1900) + L * .1; else { m = 9e3; for (const q of this.planes) if (q !== p && !q.dead && q.team !== p.team) m = Math.min(m, Math.hypot(q.p.x - x, q.p.z - z)); } if (m < bd) { bd = m; gx = x; gz = z; } }
+    a.set(gx - p.p.x, 0, gz - p.p.z).normalize(); p.v.copy(a).multiplyScalar(p.spec.cruise); p.q.setFromUnitVectors(b.set(0, 0, -1), a); if (Math.abs(a.z - 1) < .001) p.q.setFromAxisAngle(b.set(0, 1, 0), Math.PI); { const h = Math.atan2(-a.x, -a.z); p.q.setFromAxisAngle(b.set(0, 1, 0), h); }
     p.w.set(0, 0, 0); p.p0.copy(p.p); p.q0.copy(p.q); p.ctl.aim.copy(a); p.ctl.thr = 1; p.ai.tgt = null; p.ai.mode = 'fly'; p.ai.mt = this.t + this.level.fire * (.3 + .7 * this.R()); this.emit('spawn', { p });
   }
   step(dt) {
@@ -87,8 +98,8 @@ export class Sim {
     const s = p.spec, K = p.ctl, W = this.world, v = Math.max(1, p.speed), R = Math.hypot(p.p.x, p.p.z), aim = d.copy(K.aim); p.out = R > R_WARN; if (R > R_END) { aim.set(-p.p.x / R, .06, -p.p.z / R).normalize(); K.aim.lerp(aim, 1 - Math.exp(-dt * 3)).normalize(); }
     p.sinceHit += dt; p.shield = Math.max(0, p.shield - dt); p.cloud = W.inCloud(p.p);
     // an empty boost tank fills by itself, also while the key is still held; a new press or a full tank starts it again
-    if (!K.boost) p.dry = false; p.boosting = K.boost && !p.dry && p.boost > 0 && p.hp.eng > 0; if (p.boosting) { p.boost = Math.max(0, p.boost - dt / s.use); p.boostWait = 1.1; if (p.boost === 0) { p.dry = true; p.boostWait = .3; } } else if ((p.boostWait -= dt) < 0) { p.boost = Math.min(1, p.boost + dt / s.fill); if (p.boost === 1) p.dry = false; }
-    this.wings(p, dt, aim);
+    if (!K.boost) p.dry = false; p.boosting = K.boost && !K.brake && !p.dry && p.boost > 0 && p.hp.eng > 0; if (p.boosting) { p.boost = Math.max(0, p.boost - dt / s.use); p.boostWait = 1.1; if (p.boost === 0) { p.dry = true; p.boostWait = .3; } } else if ((p.boostWait -= dt) < 0) { p.boost = Math.min(1, p.boost + dt / s.fill); if (p.boost === 1) p.dry = false; }
+    if (p.human && !p.auto) this.around(p, dt); else if (p.hid.size) p.hid.clear(); this.wings(p, dt, aim);
     p.p.addScaledVector(p.v, dt);
     if (p.fire > 0) { p.fire -= dt; this.hurt(p, 'hull', 4.5 * dt, null, null, true); if (p.save > 0 && !p.dead && (p.burnT = (p.burnT || 0) + dt) > 1.4) { p.save--; p.fire = p.burnT = 0; if (p.hp.eng <= 0) p.hp.eng = p.spec.hp.eng * .4; this.emit('saved', { p }); } }
     // the ground: a flat touch only scrapes, a steep one ends the flight
@@ -96,25 +107,31 @@ export class Sim {
     if (!p.dead && p.agl < 2.6) { W.normal(p.p.x, p.p.z, c); const into = -p.v.dot(c); if (into > 21) return this.kill(p, null, 'ground'); p.p.y = g + 2.7; if (into > 0) { p.v.addScaledVector(c, into * 1.35); if (into > 3) { this.hurt(p, 'hull', into * 1.6, null, p.p); this.emit('scrape', { p }); } p.q.premultiply(dq.setFromAxisAngle(b.crossVectors(fwd(p.q, a), c).normalize(), .05)); } }
     if (!p.dead && tw) this.kill(p, null, 'ground');
   }
+  // what the hands and the eyes of a person need to know: is anybody near, who is behind a mountain, is the ground coming
+  around(p, dt) {
+    p.busy = Math.max(0, p.busy - dt); if ((p.hidT -= dt) < 0) { p.hidT = .1; p.hid.clear(); for (const q of this.planes) { if (q === p || q.dead || q.team === p.team) continue; if (!sees(this.world, p.p, q.p)) p.hid.add(q); else if (q.p.distanceTo(p.p) < p.spec.sight * .95) p.busy = HANDS.hold; } } if (p.firing || p.sinceHit < 2 || p.spike > 0) p.busy = HANDS.hold;
+    p.low = false; if (p.ctl.pull) for (const t of [.6, 1.3, 2.1]) if (this.world.ground(p.p.x + p.v.x * t, p.p.z + p.v.z * t) > p.p.y + p.v.y * t - 12) p.low = true;
+  }
   // real flight: height, speed and lift
   wings(p, dt, aim) {
     const s = p.spec, K = p.ctl, v = Math.max(1, p.speed);
     // the instructor: turns the nose towards the aim, the way the mouse asks
     const t = aim.applyQuaternion(qi.copy(p.q).conjugate()), ang = Math.acos(clamp(-t.z, -1, 1)), phi = Math.atan2(t.x, t.y), pe = Math.atan2(t.y, -t.z), ye = Math.atan2(t.x, Math.max(.05, -t.z));
-    const rt = a.set(1, 0, 0).applyQuaternion(p.q), up = b.set(0, 1, 0).applyQuaternion(p.q), bank = Math.atan2(-rt.y, up.y), push = t.y < 0 && ang < .42 && Math.abs(phi) > 2.2, w = push ? 0 : sstep(.05, .3, ang), wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+    const rt = a.set(1, 0, 0).applyQuaternion(p.q), up = b.set(0, 1, 0).applyQuaternion(p.q), bank = Math.atan2(-rt.y, up.y), push = t.y < 0 && ang < .42 && Math.abs(phi) > 2.2, keep = p.human && !p.auto && p.busy > 0, w = push ? 0 : keep ? sstep(.015, .11, ang) : sstep(.05, .3, ang), wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
     const lossW = (p.loss('wl') + p.loss('wr')) / 2, tail = 1 - .6 * p.loss('tail') ** 1.5, auth = clamp((v - 14) / (s.corner - 14), .16, 1) * tail, skill = p.human ? 1 : lerp(.92, 1, this.level.turn);
-    let roll = K.roll ? K.roll * s.roll : clamp(4.2 * lerp(wrap(clamp(ye * 2.6, -1.1, 1.1) - bank) * .75, phi, w), -s.roll, s.roll); roll = roll * Math.min(1, auth * 1.25) + (p.loss('wl') ** 2 - p.loss('wr') ** 2) * -.62;
-    const wm = Math.min(s.pitch * auth, s.gmax * (1 - .4 * lossW) / v) * (p.human || p.ai.panic ? 1 : this.level.turn * p.ai.hand), pull = t.y < 0 && !push ? (ang > .42 ? 0 : 1) : 1; const pitch = clamp(5 * pe * pull, -s.push * auth, wm), yaw = clamp(3.2 * ye, -s.yaw, s.yaw) * auth * (1 - .9 * w);
+    let roll = K.roll ? K.roll * s.roll : K.pull && !p.low ? 0 : clamp(4.2 * (p.low ? -bank : lerp(keep ? 0 : wrap(clamp(ye * 2.6, -1.1, 1.1) - bank) * (p.human && !p.auto ? HANDS.calm : .75), phi, w)), -s.roll, s.roll); // W near the ground turns the wings level first, so it always pulls away from it
+    roll = roll * Math.min(1, auth * 1.25) + (p.loss('wl') ** 2 - p.loss('wr') ** 2) * -.62;
+    const wm = (K.pull || K.hard ? HANDS.pull : 1) * Math.min(s.pitch * auth, s.gmax * (1 - .4 * lossW) / v) * (p.human || p.ai.panic ? 1 : this.level.turn * p.ai.hand), pull = t.y < 0 && !push ? (ang > .42 ? 0 : 1) : 1; const pitch = K.pull ? p.low && up.y < .3 ? 0 : wm : clamp(5 * pe * pull, -s.push * auth, wm), yaw = clamp(3.2 * ye, -s.yaw, s.yaw) * auth * (1 - .9 * w);
     const k1 = 1 - Math.exp(-dt / .1), k2 = 1 - Math.exp(-dt / .075); p.w.x += (pitch - p.w.x) * k1; p.w.y += (-yaw - p.w.y) * k1; p.w.z += (-roll * skill - p.w.z) * k2;
     const m = p.w.length(); if (m > 1e-6) p.q.multiply(dq.setFromAxisAngle(c.copy(p.w).divideScalar(m), m * dt)).normalize();
     // energy: height, speed and hard turns are paid from one purse
     const f = fwd(p.q, a), n = b.copy(p.v).divideScalar(v), L = clamp((v / s.stall) ** 2, 0, 1); p.stall = v < s.stall * 1.12;
     const eng = (p.hp.eng <= 0 ? .3 : 1 - .35 * p.loss('eng')) * (1 - .75 * sstep(CEIL - 500, CEIL, p.p.y)), lat = Math.abs(p.w.x) * v; p.g = 1 + (p.w.x * v) / G * 58 / s.gmax;
-    let sp = v + (K.thr * s.thrust * eng + (p.boosting ? s.boost : 0) - s.cd * v * v * (1 + .5 * lossW) - s.ci * lat * lat - G * 1.12 * n.y) * dt; sp = clamp(sp, 12, s.vmax);
+    let sp = v + (K.thr * s.thrust * eng + (p.boosting ? s.boost : 0) - (K.brake && v > s.stall * 1.45 ? HANDS.brake * s.pace * (v / (146 * s.pace)) ** 1.5 : 0) - s.cd * v * v * (1 + .5 * lossW) - s.ci * lat * lat - G * 1.12 * n.y) * dt; sp = clamp(sp, 12, s.vmax);
     n.lerp(f, 1 - Math.exp(-dt * 3.4 * clamp(v / 90 / s.pace, .25, 1.4))); n.y -= G * (1 - L) * dt / v * 1.6; n.normalize(); p.v.copy(n).multiplyScalar(sp); if (L < 1) { c.crossVectors(f, b.set(0, -1, 0)); if (c.lengthSq() > 1e-4) p.q.premultiply(dq.setFromAxisAngle(c.normalize(), .5 * (1 - L) * dt)); }
   }
   // simple aiming: hold the cross on the yellow mark, where the enemy will be when the bullets get there
-  sight(p) { p.lock = null; const far = p.spec.sight / 1050; let bx = 1; for (const q of this.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = q.p.distanceTo(p.p); if (r > p.spec.sight || q.cloud && r > 260 || aimPoint(p, q, c) < 0) continue; c.sub(p.p).normalize(); const w = p.spec.wide, x = c.angleTo(p.ctl.aim) / clamp(w / r, w / 680 / far, .13); if (x < bx) { bx = x; p.lock = q; p.ld.copy(c); } } }
+  sight(p) { p.lock = null; const far = p.spec.sight / 1050; let bx = 1; for (const q of this.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = q.p.distanceTo(p.p); if (r > p.spec.sight || q.cloud && r > 260 || p.hid.has(q) || aimPoint(p, q, c) < 0) continue; c.sub(p.p).normalize(); const w = p.spec.wide, x = c.angleTo(p.ctl.aim) / clamp(w / r, w / 680 / far, .13); if (x < bx) { bx = x; p.lock = q; p.ld.copy(c); } } }
   guns(p, dt) {
     const pilot = p.human && !p.auto, f = fwd(p.q, a), K = p.ctl, g = p.spec.gun, cone = pilot ? AIM.cone : .05, off = f.angleTo(K.aim); if (pilot) this.sight(p); p.aimed = off < cone;
     p.gunT -= dt; const on = K.fire && !p.hot; p.firing = on; if (!on) { p.heat = Math.max(0, p.heat - g.cool * dt); if (p.heat < .25) p.hot = false; p.gunT = Math.max(p.gunT, 0); return; }

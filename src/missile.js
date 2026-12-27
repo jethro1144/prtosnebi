@@ -6,6 +6,10 @@ import { clamp } from './world.js';
 // top, acc, motor: speed limit, push of the motor and how long it burns; lat: hardest turn (m/s²), grip: the speed from which it can turn that hard; nav: how strongly it leads; gate: half of the view of its eye (rad);
 // fuse: how close it goes off; reload: seconds for one missile; lock: seconds to lock; cone, keep: how near to the cross the target must be to lock and to stay locked
 export const MIS = { top: 500, acc: 250, motor: 2.6, drag: 2.2e-4, lat: 180, grip: 250, nav: 3.2, gate: .6, life: 7, fuse: 8, reload: 12, gap: .3, lock: 1.2, cone: .16, keep: .3, near: 340, far: 2000, dmg: 52.8, hull: 30, side: .75, tail: .75 };
+// a person's missile against a bot: it turns harder and does not lose the engine so easily (bots react without a mistake, people do not)
+export const HELP = { lat: 1.35, gate: 1.4 };
+// a missile is worth its price from this share of its range on (1100 m of 2000): there it hits twice as often, because nearer it has no time to turn (tools/feel.mjs with MISS=2)
+export const GOOD = .55, good = (p, r) => { const M = p.spec.ms || MIS; return r >= M.far * GOOD && r <= M.far * .97; };
 // a flare is hotter than an engine, but only for a moment: thrown early it has burnt out before the missile comes
 export const FLARE = { burn: .8, heat: 1.8, gap: .22, reload: 14, fuse: 7 };
 
@@ -27,7 +31,7 @@ export function weapons(sim, p, dt) {
 export function launch(sim, p, tg) {
   const at = p.spec.at.rails; p.hand = (p.hand + 1) % at.length; p.mis--; p.gapT = MIS.gap; p.shield = 0; p.seq = (p.seq | 0) + 1 & 255; const m = shell(sim, p.id * 256 + p.seq, p, tg, new V(...at[p.hand]).applyQuaternion(p.q).add(p.p), new V(0, 0, -1).applyQuaternion(p.q).multiplyScalar(18).add(p.v)); sim.onLaunch?.(m); return m;
 }
-export function shell(sim, id, by, tg, p, v) { const m = { id, by, tg, s: by.spec.ms || MIS, p, v, dir: v.clone().normalize(), p0: p.clone(), t: 0, life: tg.life, eye: tg, los: true, losT: 0, near: 1e9 }; sim.mis.push(m); sim.emit('launch', { m }); return m; }
+export function shell(sim, id, by, tg, p, v) { const m = { id, by, tg, from: p.distanceTo(tg.p), good: good(by, p.distanceTo(tg.p)), s: by.spec.ms || MIS, p, v, dir: v.clone().normalize(), p0: p.clone(), t: 0, life: tg.life, eye: tg, los: true, losT: 0, near: 1e9 }; sim.mis.push(m); sim.emit('launch', { m }); return m; }
 // two flares, one to each side
 export function drop(sim, p) { for (const s of [-1, 1]) { const f = { by: p, p: p.p.clone().add(a.set(s * 1.2, -.9, 4).applyQuaternion(p.q)), v: p.v.clone().multiplyScalar(.8).add(a.set(s * 16, -15, 6).applyQuaternion(p.q)), t: 0 }; sim.fla.push(f); } sim.emit('flare', { p }); }
 
@@ -39,14 +43,14 @@ export function missiles(sim, dt) {
   k = 0; for (const m of sim.mis) if (!fly(sim, m, dt, W)) sim.mis[k++] = m; sim.mis.length = k;
 }
 function fly(sim, m, dt, W) {
-  const tg = m.tg, mine = tg.mine, MIS = m.s; m.p0.copy(m.p); m.t += dt; if (m.gone) return true; const sp = m.v.length(), burn = m.t < MIS.motor; a.copy(m.v).divideScalar(sp); m.dir.copy(a);
+  const tg = m.tg, mine = tg.mine, MIS = m.s, help = m.by.human && !tg.human; m.p0.copy(m.p); m.t += dt; if (m.gone) return true; const sp = m.v.length(), burn = m.t < MIS.motor; a.copy(m.v).divideScalar(sp); m.dir.copy(a);
   // an engine is hottest from behind: after a hard turn it shows its side, and then a flare wins easily; the boost makes it hotter.
   // its eye follows the hottest thing near the middle of the view: the engine it was sent after, or a fresh flare
   let eye = null, pos = null, vel = null, bs = 0; const look = (q, v, heat, o, wide) => { const x = b.copy(q).sub(m.p).angleTo(a); if (x > wide) return; const s = heat * (1 - .8 * x / wide); if (s > bs) { bs = s; eye = o; pos = q; vel = v; } };
-  const here = !tg.dead && tg.life === m.life; if (here && !m.blind) { if ((m.losT -= dt) < 0) { m.losT = .1; m.los = sees(W, m.p, tg.p); } if (m.los) look(tg.p, tg.v, (MIS.side + MIS.tail * Math.max(0, d.set(0, 0, -1).applyQuaternion(tg.q).dot(a))) * (tg.boosting ? 1.3 : 1), tg, m.t < .5 ? 1.2 : MIS.gate); } if (!m.blind) for (const f of sim.fla) if (f.t < FLARE.burn && f.by === tg) look(f.p, f.v, FLARE.heat * (1 - .55 * f.t / FLARE.burn), f, MIS.gate);
+  const here = !tg.dead && tg.life === m.life; if (here && !m.blind) { if ((m.losT -= dt) < 0) { m.losT = .1; m.los = sees(W, m.p, tg.p); } if (m.los) look(tg.p, tg.v, (MIS.side + MIS.tail * Math.max(0, d.set(0, 0, -1).applyQuaternion(tg.q).dot(a))) * (tg.boosting ? 1.3 : 1), tg, m.t < .5 ? 1.2 : MIS.gate * (help ? HELP.gate : 1)); } if (!m.blind) for (const f of sim.fla) if (f.t < FLARE.burn && f.by === tg) look(f.p, f.v, FLARE.heat * (1 - .55 * f.t / FLARE.burn), f, MIS.gate);
   if (!eye) { if ((m.lost = (m.lost || 0) + dt) > .45) m.blind = true; } else m.lost = 0; m.eye = eye;
   if (burn) m.v.addScaledVector(a, MIS.acc * dt); else m.v.multiplyScalar(1 - MIS.drag * sp * dt); if (sp > MIS.top) m.v.multiplyScalar(MIS.top / sp);
-  if (eye && m.t > .12) { c.copy(vel).sub(m.v); d.copy(pos).sub(m.p); n.crossVectors(d, c).divideScalar(Math.max(1, d.lengthSq())); n.cross(a).multiplyScalar(MIS.nav * Math.max(sp, 100)); const lim = MIS.lat * Math.min(1, (sp / MIS.grip) ** 2); if (n.length() > lim) n.setLength(lim); m.v.addScaledVector(n, dt); }
+  if (eye && m.t > .12) { c.copy(vel).sub(m.v); d.copy(pos).sub(m.p); n.crossVectors(d, c).divideScalar(Math.max(1, d.lengthSq())); n.cross(a).multiplyScalar(MIS.nav * Math.max(sp, 100)); const lim = MIS.lat * (help ? HELP.lat : 1) * Math.min(1, (sp / MIS.grip) ** 2); if (n.length() > lim) n.setLength(lim); m.v.addScaledVector(n, dt); }
   m.p.addScaledVector(m.v, dt); if (m.fix) { const k = 1 - Math.exp(-dt / .09); m.p.addScaledVector(m.fix, k); m.fix.multiplyScalar(1 - k); }
   if (here) { const r = m.p.distanceTo(tg.p); m.near = Math.min(m.near, r); if (!mine && r < 14 && (m.hold = (m.hold || 0) + dt) < .6) m.p.copy(tg.p).addScaledVector(a, -4); if (mine && r < MIS.fuse) { end(sim, m, 'hit'); return true; } } if (mine && eye && eye !== tg && m.p.distanceTo(eye.p) < FLARE.fuse) { end(sim, m, 'flare'); return true; }
   if (m.p.y < W.ground(m.p.x, m.p.z)) { if (mine) { end(sim, m, 'ground'); return true; } m.p.y = W.ground(m.p.x, m.p.z); m.sunk = (m.sunk || 0) + dt; if (m.sunk < 1) return false; m.gone = true; return true; } if (mine ? m.t > MIS.life || m.blind && m.t > MIS.motor + .6 && m.lost > 1.4 : m.t > MIS.life + 2) { if (mine) end(sim, m, 'out'); return true; } return false;

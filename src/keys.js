@@ -1,5 +1,5 @@
 // The keys of the pilot: what every action is called, which key does it, and how a new one is chosen. No picture here.
-export const ACTIONS = { fire: ['სროლა', 'Mouse0'], zoom: ['მიახლოება', 'Mouse2'], mis: ['რაკეტა', 'Space'], flare: ['სითბური მახე', 'KeyF'], boost: ['აჩქარება', 'ShiftLeft'], left: ['გადახრა მარცხნივ', 'KeyQ'], right: ['გადახრა მარჯვნივ', 'KeyE'], up: ['გაზის მომატება', 'KeyW'], down: ['გაზის დაკლება', 'KeyS'], back: ['უკან გახედვა', 'KeyC'] };
+export const ACTIONS = { fire: ['სროლა', 'Mouse0'], zoom: ['მიახლოება', 'Mouse2'], mis: ['რაკეტა', 'Space'], flare: ['სითბური მახე', 'KeyF'], boost: ['აჩქარება', 'ShiftLeft'], left: ['გადახრა მარცხნივ', 'KeyQ'], right: ['გადახრა მარჯვნივ', 'KeyE'], up: ['მკვეთრად ზევით', 'KeyW'], down: ['მუხრუჭი', 'KeyS'], back: ['უკან გახედვა', 'KeyC'] };
 export const PLAIN_KEYS = Object.fromEntries(Object.entries(ACTIONS).map(([a, [, c]]) => [a, c]));
 // both Shift keys are one key
 export const codeOf = (e) => e.type.startsWith('mouse') ? 'Mouse' + e.button : e.code === 'ShiftRight' ? 'ShiftLeft' : e.code;
