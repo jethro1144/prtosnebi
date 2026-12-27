@@ -21,26 +21,45 @@ let GEO; const geo = () => GEO ||= (() => {
 })();
 
 const COMMON = /* glsl */`
-uniform vec3 uA,uB,uC,uD;uniform vec4 uDm;varying vec3 vO,vON,vW;
+uniform vec3 uA,uB,uC,uD;uniform vec4 uDm;uniform float uEmb,uPat;varying vec3 vO,vON,vW;
 float h31(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float vn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float band(float x,float a,float b){float w=fwidth(x);return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));}
 float ln(float x,float at){float w=fwidth(x);return (1.-smoothstep(.012,.012+w*1.5,abs(x-at)))*clamp(1.-w*14.,0.,1.);}
 float borj(vec2 p,float R){float r=length(p)/R,a=atan(p.y,p.x);float s=abs(fract(a*7./6.28318+r*1.15)-.5)*2.,w=fwidth(r)*3.;float arm=smoothstep(.42-w,.42+w,s)*step(r,1.);float hub=1.-smoothstep(.20,.20+w,r),rim=1.-smoothstep(1.-w,1.,r);return max(arm*step(.27,r),hub)*rim;}
-`, PAINT = { merani: /* glsl */`vec3 paint(out float rough,out float metal){vec3 p=vO,n=normalize(vON);float sm=(vn(p*2.3)+vn(p*6.1)*.5)/1.5;float belly=abs(p.x)<1.02&&p.z<4.4?smoothstep(-.20,-.30,p.y-.035*max(p.z,0.)+.10*(sm-.5)):smoothstep(.02,-.10,n.y+.1*(sm-.5));vec3 c=mix(uA,uB,belly);
+float crs(vec2 p,float s){p=abs(p);if(p.y>p.x)p=p.yx;float k=p.x/s;return max(p.x-s,p.y-s*(.13+.2*k*k));}
+// the emblem on the wing and on the fin; up: which way of e.y is up
+float mark(vec2 e,float R,float up){float sg=sign(vO.x);vec2 q=vec2(e.x*sg,e.y*up)/R;float r=length(q),a=atan(q.x,q.y),d=1.,w=fwidth(r)*1.5;
+if(uEmb<.5)d=0.;else if(uEmb<1.5)d=min(crs(q,.94),crs(abs(q)-.5,.25));
+else if(uEmb<2.5){float s=.4488,t=abs(mod(a+s,2.*s)-s);d=r-.98*.46*sin(s)/(.46*sin(s-t)+.98*sin(t));}
+else if(uEmb<3.5){float x=q.x-q.y*.42,k=clamp((q.y+.95)/1.07,0.,1.);d=min(max(abs(x+.14)-.27,abs(q.y-.43)-.51),max(abs(x-.14*k)-.30*k,abs(q.y+.415)-.535));}
+else if(uEmb<4.5){float y=q.y+abs(q.x)*.75;d=max(max((abs(fract(y*1.55+.25)-.5)*2.-.52)*.32,abs(q.x)-.74),max(abs(y-.1)-.95,r-.97));}
+else if(uEmb<5.5)d=min(abs(r-.85)-.13,r-.38);
+else{float s=q.y-.22-.13*abs(fract(q.x*4.2+.3)-.5)*2.;d=max(min((q.y-.80+abs(q.x+.02)*1.75)*.5,(q.y-.12+abs(q.x-.50)*1.5)*.55),-.56-q.y);d=max(d,.05-abs(s));d=max(min(d,length(q-vec2(-.58,.30))-.17),r-.98);}
+float o=1.-smoothstep(0.,w,d);if(uEmb<.5)o=borj(e*vec2(sg,1.),R);return o;}
+// the paints that levels open; bel: 1 under the plane
+vec3 camo(vec3 c,vec3 p,vec3 n,float bel){float ax=abs(p.x);vec3 dk=mix(uA,vec3(.03),.72),o=c;
+if(uPat<1.5){float t=vn(p*vec3(.5,.8,.5)+3.1),q=sin(p.z*2.3+ax*1.3+t*5.)-.15+.5*(vn(p*1.7)-.5),w=fwidth(q)*1.1;o=mix(mix(uA,uB,bel),dk,smoothstep(-w,w,q)*(1.-.75*bel));}
+else if(uPat<2.5){vec3 g=(floor(p/.46)+.5)*.46;float q=vn(g*vec3(.62,.62,.44)+7.3)*.72+vn(g*1.6+2.)*.28;o=mix(q>.56?mix(uA,uB,.6):q>.43?uA:mix(uA,dk,.75),uB,bel*step(.35,q));}
+else if(uPat<3.5){float q=p.z-.4+ax*.55,w=fwidth(q);o=mix(mix(uA,uB,smoothstep(-w,w,q)),uC,band(q,-.6,0.));}
+else if(uPat<4.5){vec2 q=(abs(n.y)>.55?p.xz:p.yz)*.95,i=floor(q),f=fract(q),id=i;float a=9.,b=9.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),o=vec2(h31(vec3(i+g,1.7)),h31(vec3(i+g,5.1)))*.8+.1;float d=length(g+o-f);if(d<a){b=a;a=d;id=i+g;}else if(d<b)b=d;}float k=h31(vec3(id,9.3)),w=fwidth(b-a)+1e-4;o=mix(vec3(.83,.60,.20),k<.42?uA:k<.68?uB:k<.86?uC:dk,smoothstep(.05,.05+w*1.5,b-a));}
+else if(uPat<5.5){float f=p.z+2.6*vn(vec3(p.xy*1.7,p.z*.55))+1.3*vn(vec3(p.xy*4.,p.z*1.1))+ax*.5,w=fwidth(f);vec3 d=mix(vec3(.62,.05,.02),dk,smoothstep(1.4-w,1.4+w,f));d=mix(vec3(.93,.28,.02),d,smoothstep(-.2-w,-.2+w,f));o=mix(vec3(1.,.70,.08),d,smoothstep(-2.2-w,-2.2+w,f));}
+else if(uPat<6.5)o=mix(vec3(.80,.82,.85),vec3(.50,.55,.62),bel);else o=mix(vec3(.95,.62,.20),vec3(.74,.44,.13),bel);return o;}
+void gloss(float sm,inout float r,inout float m){if(uPat>5.5){r=.15+.10*sm;m=.96;}else if(uPat>3.5&&uPat<4.5)r*=.55;}
+`, PAINT = { merani: /* glsl */`vec3 paint(out float rough,out float metal){vec3 p=vO,n=normalize(vON);float sm=(vn(p*2.3)+vn(p*6.1)*.5)/1.5;float belly=abs(p.x)<1.02&&p.z<4.4?smoothstep(-.20,-.30,p.y-.035*max(p.z,0.)+.10*(sm-.5)):smoothstep(.02,-.10,n.y+.1*(sm-.5));vec3 c=mix(uA,uB,belly);if(uPat>.5)c=camo(c,p,n,belly);
 float ax=abs(p.x),fus=step(ax,1.0);c=mix(c,uC,band(p.z,-5.0,-4.72)*fus);c=mix(c,uA*.55,band(p.z,-5.8,-5.0)*fus);c=mix(c,uD,band(p.z,3.55,4.05)*step(ax,.75));c=mix(c,uC,band(p.z,4.05,4.2)*step(ax,.75));
 c=mix(c,uC,band(ax,7.15,9.));c=mix(c,uD,band(ax,6.95,7.15));float fin=step(ax,.3)*step(1.15,p.y)*step(4.4,p.z);c=mix(c,uC,fin*band(p.y,1.95,3.));c=mix(c,uD,fin*band(p.y,1.82,1.95));
-vec2 e=vec2(ax-5.35,p.z+.72);float R=.86,d=length(e);if(d<R*1.3&&abs(n.y)>.5){float w=fwidth(d);c=mix(c,uD,1.-smoothstep(R*1.2-w,R*1.2,d));c=mix(c,uC,borj(e*vec2(sign(p.x),1.),R));}
+vec2 e=vec2(ax-5.35,p.z+.72);float R=.86,d=length(e);if(d<R*1.3&&abs(n.y)>.5){float w=fwidth(d);c=mix(c,uD,1.-smoothstep(R*1.2-w,R*1.2,d));c=mix(c,uC,mark(e,R,-1.));}
 float pl=ln(p.z,-2.95)*fus+ln(p.z,2.55)*fus+ln(p.z,.2)*fus*step(p.y,.6)+(ln(ax,1.95)+ln(ax,3.3)+ln(ax,4.68)+ln(ax,6.1))*step(1.,ax)*step(p.z,3.);pl+=step(3.4,ax)*step(p.z,3.)*step(abs(ax-5.85),1.16)*ln(p.z,.02+(ax-5.)*.05)*.8;c*=1.-.55*clamp(pl,0.,1.);
 c*=.90+.2*sm;float soot=smoothstep(-4.6,-2.6,p.z)*smoothstep(2.6,-1.2,p.z)*smoothstep(.30,.0,abs(p.y-.28-.03*(p.z+4.)))*step(.45,ax)*fus;c*=1.-.62*soot*(.6+.6*sm);c*=1.-.35*smoothstep(-2.0,-2.6,p.z)*band(ax,2.6,3.2);
-float D=0.;D=max(D,uDm.x*smoothstep(-1.4,-2.4,p.x));D=max(D,uDm.y*smoothstep(1.4,2.4,p.x));D=max(D,uDm.z*smoothstep(2.6,4.,p.z)*step(ax,3.2));D=max(D,uDm.w*smoothstep(-1.4,-2.6,p.z)*fus);float b=smoothstep(1.0-D*.72,1.32-D*.5,vn(p*3.1)*.62+vn(p*8.3)*.38+.12);c=mix(c,vec3(.020,.018,.017),b*.9);rough=mix(.36+.18*sm,.95,b);metal=.12*(1.-b);return c;}
+float D=0.;D=max(D,uDm.x*smoothstep(-1.4,-2.4,p.x));D=max(D,uDm.y*smoothstep(1.4,2.4,p.x));D=max(D,uDm.z*smoothstep(2.6,4.,p.z)*step(ax,3.2));D=max(D,uDm.w*smoothstep(-1.4,-2.6,p.z)*fus);float b=smoothstep(1.0-D*.72,1.32-D*.5,vn(p*3.1)*.62+vn(p*8.3)*.38+.12);c=mix(c,vec3(.020,.018,.017),b*.9);rough=.36+.18*sm;metal=.12;gloss(sm,rough,metal);rough=mix(rough,.95,b);metal*=1.-b;return c;}
 `, ...Object.fromEntries(Object.entries(JETS).map(([k, j]) => [k, j.paint])) };
 const lin = (h) => new THREE.Color(h);
-export const LOOKS = [['#0f7f86', '#d9d6c6', '#a3152c', '#f0e6cc'], ['#3a3f45', '#8d9396', '#e08a1e', '#f1ead6'], ['#5c6a34', '#b3b89a', '#d5b02a', '#efe9d2'], ['#6d2434', '#b9a99c', '#1c1c20', '#e9dcc0'], ['#3d3f78', '#a9aebf', '#d8d3c4', '#d0483a'], ['#e9e4d6', '#93a4ae', '#1f5fa8', '#e2ad4b'], ['#c2571d', '#dccfb6', '#20262b', '#f3e7cf'], ['#1b1e23', '#626a72', '#e2ad4b', '#c9303f']];
+export const LOOKS = [['#0f7f86', '#d9d6c6', '#a3152c', '#f0e6cc'], ['#3a3f45', '#8d9396', '#e08a1e', '#f1ead6'], ['#5c6a34', '#b3b89a', '#d5b02a', '#efe9d2'], ['#6d2434', '#b9a99c', '#e3b55c', '#22303a'], ['#3d3f78', '#a9aebf', '#d8d3c4', '#d0483a'], ['#e9e4d6', '#93a4ae', '#1f5fa8', '#e2ad4b'], ['#c2571d', '#dccfb6', '#f3e7cf', '#20262b'], ['#1b1e23', '#626a72', '#e2ad4b', '#c9303f']];
 
 export class Craft {
-  constructor(look, env, kind = 'merani') {
-    const J = this.J = JETS[kind], G = J ? J.geo() : geo(), [a, b, c, d] = LOOKS[look % LOOKS.length].map(lin), u = this.u = { uA: { value: a }, uB: { value: b }, uC: { value: c }, uD: { value: d }, uDm: { value: new THREE.Vector4() } };
+  constructor(look, env, kind = 'merani', gear = [0, 0]) {
+    const J = this.J = JETS[kind], G = J ? J.geo() : geo(), [a, b, c, d] = LOOKS[look % LOOKS.length].map(lin), u = this.u = { uA: { value: a }, uB: { value: b }, uC: { value: c }, uD: { value: d }, uDm: { value: new THREE.Vector4() }, uEmb: { value: gear[0] }, uPat: { value: gear[1] } };
     const skin = (o, painted) => { const m = new THREE.MeshStandardMaterial({ envMap: env, envMapIntensity: 1, side: THREE.DoubleSide, ...o }); m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO,vON,vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvO=position;vON=normal;vW=(modelMatrix*vec4(position,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + LIGHT + (painted ? COMMON + PAINT[kind] : 'varying vec3 vO,vON,vW;')).replace('#include <map_fragment>', painted ? 'float pR,pM;diffuseColor.rgb=paint(pR,pM);' : '').replace('#include <roughnessmap_fragment>', painted ? 'float roughnessFactor=pR;' : '#include <roughnessmap_fragment>').replace('#include <metalnessmap_fragment>', painted ? 'float metalnessFactor=pM;' : '#include <metalnessmap_fragment>').replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=haze(gl_FragColor.rgb,vW,cameraPosition);'); }; m.customProgramCacheKey = () => painted ? 'paint-' + kind : 'plain'; return m; };
     const P = this.P = skin({}, true), glass = skin({ color: '#0c1a20', roughness: .07, metalness: .55 }), metal = this.metal = skin({ color: '#2b2724', roughness: .6, metalness: .7 }), sp = skin({ color: c, roughness: .3, metalness: .2 });
     this.o = new THREE.Group(); const add = (g, m, par = this.o) => { const x = new THREE.Mesh(g, m); x.castShadow = x.receiveShadow = true; x.frustumCulled = false; par.add(x); return x; };

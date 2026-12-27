@@ -17,15 +17,15 @@ export function arm(p) { const s = p.spec; p.mis = s.mis || 0; p.fla = s.flares 
 
 // every step for every plane flown here: reloading, locking, launching
 export function weapons(sim, p, dt) {
-  const s = p.spec, K = p.ctl; if (!s.mis) return; if (p.mis < s.mis && (p.misT += dt) >= MIS.reload) { p.mis++; p.misT = 0; } if (p.fla < s.flares && (p.flaT += dt) >= FLARE.reload) { p.fla++; p.flaT = 0; } p.gapT -= dt; p.flaG -= dt;
-  let best = null, bx = 9; if (p.mis > 0 && p.gapT <= 0 && !sim.over) for (const q of sim.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = a.copy(q.p).sub(p.p).length(); if (r < MIS.near || r > MIS.far || q.cloud && r > 260) continue; a.divideScalar(r); const x = a.angleTo(K.aim), held = q === p.sk; if (x > (held && p.lk >= 1 ? MIS.keep : MIS.cone) || a.angleTo(b.set(0, 0, -1).applyQuaternion(p.q)) > .7) continue; const v = x - (held ? .06 : 0); if (v < bx) { bx = v; best = q; } }
-  if (best !== p.sk) { p.sk = best; p.lk = 0; p.los = true; p.losT = 0; } if (best) { if ((p.losT -= dt) < 0) { p.losT = .12; p.los = sees(sim.world, p.p, best.p); } p.lk = p.los ? Math.min(1, p.lk + dt / (MIS.lock * (best.spec.hide || 1))) : Math.max(0, p.lk - dt * 2.5); } else p.lk = 0;
+  const s = p.spec, K = p.ctl, M = s.ms || MIS; if (!s.mis) return; if (p.mis < s.mis && (p.misT += dt) >= MIS.reload * (s.slow || 1)) { p.mis++; p.misT = 0; } if (p.fla < s.flares && (p.flaT += dt) >= FLARE.reload) { p.fla++; p.flaT = 0; } p.gapT -= dt; p.flaG -= dt;
+  let best = null, bx = 9; if (p.mis > 0 && p.gapT <= 0 && !sim.over) for (const q of sim.planes) { if (q === p || q.dead || q.team === p.team || q.shield > 0) continue; const r = a.copy(q.p).sub(p.p).length(); if (r < M.near || r > M.far || q.cloud && r > 260) continue; a.divideScalar(r); const x = a.angleTo(K.aim), held = q === p.sk; if (x > (held && p.lk >= 1 ? MIS.keep : MIS.cone) || a.angleTo(b.set(0, 0, -1).applyQuaternion(p.q)) > .7) continue; const v = x - (held ? .06 : 0); if (v < bx) { bx = v; best = q; } }
+  if (best !== p.sk) { p.sk = best; p.lk = 0; p.los = true; p.losT = 0; } if (best) { if ((p.losT -= dt) < 0) { p.losT = .12; p.los = sees(sim.world, p.p, best.p); } p.lk = p.los ? Math.min(1, p.lk + dt / (M.lock * (best.spec.hide || 1))) : Math.max(0, p.lk - dt * 2.5); } else p.lk = 0;
   if (K.mis && best && p.lk >= 1) launch(sim, p, best); if (K.flare && p.fla > 0 && p.flaG <= 0) { p.fla--; p.flaG = FLARE.gap; drop(sim, p); sim.onFlare?.(p); } K.mis = K.flare = false;
 }
 export function launch(sim, p, tg) {
   const at = p.spec.at.rails; p.hand = (p.hand + 1) % at.length; p.mis--; p.gapT = MIS.gap; p.lk = 0; p.shield = 0; p.seq = (p.seq | 0) + 1 & 255; const m = shell(sim, p.id * 256 + p.seq, p, tg, new V(...at[p.hand]).applyQuaternion(p.q).add(p.p), new V(0, 0, -1).applyQuaternion(p.q).multiplyScalar(18).add(p.v)); sim.onLaunch?.(m); return m;
 }
-export function shell(sim, id, by, tg, p, v) { const m = { id, by, tg, p, v, dir: v.clone().normalize(), p0: p.clone(), t: 0, life: tg.life, eye: tg, los: true, losT: 0, near: 1e9 }; sim.mis.push(m); sim.emit('launch', { m }); return m; }
+export function shell(sim, id, by, tg, p, v) { const m = { id, by, tg, s: by.spec.ms || MIS, p, v, dir: v.clone().normalize(), p0: p.clone(), t: 0, life: tg.life, eye: tg, los: true, losT: 0, near: 1e9 }; sim.mis.push(m); sim.emit('launch', { m }); return m; }
 // two flares, one to each side
 export function drop(sim, p) { for (const s of [-1, 1]) { const f = { by: p, p: p.p.clone().add(a.set(s * 1.2, -.9, 4).applyQuaternion(p.q)), v: p.v.clone().multiplyScalar(.8).add(a.set(s * 16, -15, 6).applyQuaternion(p.q)), t: 0 }; sim.fla.push(f); } sim.emit('flare', { p }); }
 
@@ -37,7 +37,7 @@ export function missiles(sim, dt) {
   k = 0; for (const m of sim.mis) if (!fly(sim, m, dt, W)) sim.mis[k++] = m; sim.mis.length = k;
 }
 function fly(sim, m, dt, W) {
-  const tg = m.tg, mine = tg.mine; m.p0.copy(m.p); m.t += dt; if (m.gone) return true; const sp = m.v.length(), burn = m.t < MIS.motor; a.copy(m.v).divideScalar(sp); m.dir.copy(a);
+  const tg = m.tg, mine = tg.mine, MIS = m.s; m.p0.copy(m.p); m.t += dt; if (m.gone) return true; const sp = m.v.length(), burn = m.t < MIS.motor; a.copy(m.v).divideScalar(sp); m.dir.copy(a);
   // an engine is hottest from behind: after a hard turn it shows its side, and then a flare wins easily; the boost makes it hotter.
   // its eye follows the hottest thing near the middle of the view: the engine it was sent after, or a fresh flare
   let eye = null, pos = null, vel = null, bs = 0; const look = (q, v, heat, o, wide) => { const x = b.copy(q).sub(m.p).angleTo(a); if (x > wide) return; const s = heat * (1 - .8 * x / wide); if (s > bs) { bs = s; eye = o; pos = q; vel = v; } };

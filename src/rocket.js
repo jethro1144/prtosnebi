@@ -22,7 +22,7 @@ void main(){float w=.6+vA.y*3.,k=n2(vec2(vA.z/w*.42,vA.x*1.6+7.))*.62+n2(vec2(vA
   update(dt, sim, al, cam) {
     if (!this.warm) { this.warm = true; return; } if (!this.set) { this.set = true; for (const k of this.pool) k.o.visible = false; } // drawn once under the ground at the start, so the first launch does not stop the picture
     this.now += dt; const c = cam.position, fx = this.fx, seen = new Set(); for (const m of sim.mis) {
-      if (m.gone) continue; const k = this.slot(m); if (!k) continue; seen.add(k); k.at.lerpVectors(m.p0, m.p, al); const r = k.at.distanceTo(c), burn = m.t < MIS.motor; k.o.visible = true; k.o.position.copy(k.at); k.o.quaternion.setFromUnitVectors(Z, a.copy(m.v).normalize()); k.o.scale.setScalar(1 + clamp((r - 60) / 700) * 3);
+      if (m.gone) continue; const k = this.slot(m); if (!k) continue; seen.add(k); k.at.lerpVectors(m.p0, m.p, al); const r = k.at.distanceTo(c), burn = m.t < m.s.motor; k.o.visible = true; k.o.position.copy(k.at); k.o.quaternion.setFromUnitVectors(Z, a.copy(m.v).normalize()); k.o.scale.setScalar(1 + clamp((r - 60) / 700) * 3);
       if (dt > 0) { this.point(k, a.copy(k.at).addScaledVector(b.copy(m.v).normalize(), -1.6), burn ? 1 : .22, dt); if (burn) { const f = a, z = Math.max(1, r * .0052); fx.add({ x: f.x, y: f.y, z: f.z, vx: m.v.x, vy: m.v.y, vz: m.v.z, s: z * (.9 + Math.random() * .4), life: .03, r: 9, g: 5, b: 2.2, a: 1, k: 1, drag: 0 }); fx.add({ x: f.x, y: f.y, z: f.z, vx: m.v.x * .9, vy: m.v.y * .9, vz: m.v.z * .9, s: z * .7, gs: 2, life: .07, r: 8, g: 3, b: .7, a: .8, k: 2, drag: 0 }); } }
     }
     for (const k of this.pool) if (k.m && !seen.has(k)) { this.map.delete(k.m); k.m = null; k.end = this.now; k.o.visible = false; }

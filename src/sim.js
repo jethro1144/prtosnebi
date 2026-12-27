@@ -3,6 +3,7 @@ import { Vector3 as V, Quaternion as Q } from 'three';
 import { clamp, lerp, sstep, rng, R_WARN, R_END, CEIL } from './world.js';
 import { think } from './bot.js';
 import { MERANI, KINDS, ERAS, era, fits } from './planes.js';
+import { tuned, cleanGear } from './gear.js';
 import { arm, weapons, missiles } from './missile.js';
 
 export const G = 9.81, WIN = 10, TIME = 360, MAX = 16;
@@ -19,8 +20,8 @@ export const AIM = { cone: .08, stay: .4, pull: .7 };
 // Who flies: people and bots with their teams. ffa = everyone alone, coop = people against bots, teams = two sides, bots even them out.
 // In a modern fight everybody flies a jet, in a classic one „მერანი“.
 export function roster(mode, people, bots, age = 'new') {
-  const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, kind: fits(age, p.kind), human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
-  for (let i = 0; i < bots && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
+  const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, gear: p.gear, kind: fits(age, p.kind), human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
+  for (let i = 0; i < bots && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], gear: [i % 7, [0, 1, 0, 2, 3, 0, 1, 2][i % 8]], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
 }
 export const goalFor = (mode, n) => mode === 'ffa' ? WIN : WIN + 5 * Math.max(0, (mode === 'coop' ? n : Math.ceil(n / 2)) - 1);
 
@@ -50,12 +51,12 @@ export function follow(p, P, aim, up, k = AIM.stay) { const q = p.lock; if (!q) 
 
 export class Sim {
   // auth: this computer keeps the score, the clock and the pick-ups. In a game with friends only the host does.
-  constructor(world, { mode = 'ffa', level = 'normal', bots = 4, seed = 1, human = true, name = 'შენ', look = 0, kind = '', age = 'new', list = null, goal = 0, auth = true, net = false } = {}) {
+  constructor(world, { mode = 'ffa', level = 'normal', bots = 4, seed = 1, human = true, name = 'შენ', look = 0, kind = '', gear = null, age = 'new', list = null, goal = 0, auth = true, net = false } = {}) {
     this.world = world; this.mode = mode; this.age = era(age); this.lev = level; this.level = LEVELS[level]; this.R = rng(seed); this.t = 0; this.clk = 0; this.ev = []; this.shots = []; this.mis = []; this.fla = []; this.over = null; this.planes = []; this.auth = auth; this.net = net; this.me = null; this.goal = goal || goalFor(mode, 1);
-    for (const o of world.orbs) o.t = 0; const L = list || roster(mode, human ? [{ id: 0, name, look, kind, team: 0 }] : [], bots, age); for (const d of L) this.add(d); if (human && !list) this.me = this.planes[0];
+    for (const o of world.orbs) o.t = 0; const L = list || roster(mode, human ? [{ id: 0, name, look, gear, kind, team: 0 }] : [], bots, age); for (const d of L) this.add(d); if (human && !list) this.me = this.planes[0];
     if (!net || auth) { const n = {}; this.planes.forEach((p, i) => { const k = n[p.team] = (n[p.team] || 0) + 1; this.spawn(p, mode === 'ffa' ? i / this.planes.length * 6.283 + .6 : .6 + p.team * Math.PI + (k % 2 ? 1 : -1) * (k >> 1) * .2); }); }
   }
-  add(d) { const p = new Plane(d.id, d.name, KINDS[d.kind] || KINDS[fits(this.age, '')], d.human); p.team = d.team; p.look = d.look; p.owner = d.owner; p.mine = d.mine ?? true; this.wake(p); this.planes.push(p); return p; }
+  add(d) { const g = cleanGear(d.gear), p = new Plane(d.id, d.name, tuned(KINDS[d.kind] || KINDS[fits(this.age, '')], g), d.human); p.gear = g; p.team = d.team; p.look = d.look; p.owner = d.owner; p.mine = d.mine ?? true; this.wake(p); this.planes.push(p); return p; }
   wake(p) { p.ai = { next: 0, mode: 'fly', until: 0, ph: this.R() * 100, tgt: null, hand: .86 + .2 * this.R() }; }
   by(id) { return this.planes.find((p) => p.id === id) || null; }
   // score of a side: in a free fight everybody is a side
