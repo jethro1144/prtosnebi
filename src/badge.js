@@ -1,0 +1,9 @@
+// Round enamel medallions for the menus, as SVG: the plane from above, a ring of cells, the level in a ring of experience.
+const T = Math.PI * 2, pt = (r, a) => [r * Math.sin(a), -r * Math.cos(a)].map((x) => +x.toFixed(2)).join(' ');
+export const arc = (r, a, b) => `M${pt(r, a)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(r, b)}`;
+export const medal = (icon, shut) => `<svg class="medal" viewBox="-11 -11 22 22" aria-hidden="true"><circle r="10.4" class="face"/>${['wr', 'wl', 'tail', 'hull', 'eng'].map((k) => icon[k].map((L) => `<polygon points="${L.map((p) => p.join()).join(' ')}"/>`).join('')).join('')}${shut ? '<g class="lock"><path d="M-1.9-.6v-1.5a1.9 1.9 0 0 1 3.8 0v1.5"/><rect x="-2.8" y="-.6" width="5.6" height="4.3" rx=".7"/></g>' : ''}</svg>`;
+// n cells, m of them full
+export function dial(n, m, text) { const g = n > 1 ? .09 : 0; let s = '<circle r="48" class="face"/>'; for (let i = 0; i < n; i++) s += `<path d="${arc(35, i / n * T + g, n > 1 ? (i + 1) / n * T - g : T * .9999)}" class="${i < m ? 'cell on' : 'cell'}"/>`; return `<svg class="dial" viewBox="-50 -50 100 100" aria-hidden="true">${s}<text y="13" text-anchor="middle">${text}</text></svg>`; }
+// a and b: 0..1 of the way to the next level, before and after a fight
+export const ring = (n, a, b = a) => `<svg class="ring" viewBox="-50 -50 100 100" aria-hidden="true"><circle r="42" class="in"/><circle r="45" class="way"/>${a > .002 ? `<path d="${arc(45, 0, T * Math.min(a, .9999))}" class="had"/>` : ''}${b > a + .002 ? `<path d="${arc(45, T * a, T * Math.min(b, .9999))}" class="got" pathLength="1"/>` : ''}<text y="${n > 9 ? 13 : 15}" text-anchor="middle">${n}</text></svg>`;
+export const chevron = (d) => `<svg viewBox="0 0 13 20" aria-hidden="true"><path d="${d < 0 ? 'M11 2 3 10l8 8' : 'M2 2l8 8-8 8'}"/></svg>`;

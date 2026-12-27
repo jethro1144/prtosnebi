@@ -3,7 +3,7 @@
 import { KINDS } from './planes.js';
 import { MIS } from './missile.js';
 
-export const XP = { kill: 60, help: 30, evade: 20, finish: 200, win: 200 }, TOP = 20;
+export const XP = { kill: 60, help: 30, evade: 20, finish: 200, win: 200, task: 150 }, TOP = 20;
 // experience needed for a level: the three jets in about five fights, level 20 in about fifty
 export const need = (n) => 700 * (n - 1) + 75 * (n - 1) * (n - 2);
 export const levelOf = (xp) => { let n = 1; while (n < TOP && xp >= need(n + 1)) n++; return n; };
