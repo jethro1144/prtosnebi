@@ -11,7 +11,7 @@ export const PARTS = ['eng', 'wl', 'wr', 'tail', 'hull'];
 export { MERANI };
 export const TANK = .45; // below this share of the body's health the fuel tank burns
 // the bots. fire: seconds between their missiles; see: how early they turn away from one, flare: how early they drop a flare (s before it comes), wit: how often they think of it
-export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5, soft: 1.35, fire: 55, see: 1.3, flare: .9, wit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75, soft: 1.2, fire: 17, see: 2.2, flare: 1.6, wit: .8 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1, soft: 1, fire: 9, see: 3, flare: 1.9, wit: 1 } };
+export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5, soft: 1.35, fire: 55, salvo: 0, see: 1.3, flare: .9, wit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75, soft: 1.2, fire: 17, salvo: .35, see: 2.2, flare: 1.6, wit: .8 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1, soft: 1, fire: 9, salvo: .75, see: 3, flare: 1.9, wit: 1 } };
 export const NAMES = ['ელვარე', 'გრიგალი', 'ნიავი', 'ზვირთი', 'მეხი', 'ქარბუქი', 'ალმასი', 'შევარდენი'];
 // Help with aiming. cone: how far from the nose the guns can follow the cross (radians); how many metres around the mark count as "on it" is in planes.js (wide);
 // stay: how much the aim turns together with the mark; pull: how much the guns correct the last bit.

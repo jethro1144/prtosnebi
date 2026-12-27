@@ -16,7 +16,7 @@ test('the whole match ends the same way for everybody', () => { const lab = new 
 test('planes and colours chosen in the hangar are the same for everybody', () => {
   const lab = new Lab({ seed: 9 }), P = room(lab, ['ა', 'ბ', 'გ'], { mode: 'ffa', bots: 3 }), [h, b, c] = P; b.m.wear({ kind: 'paskunji' }); c.m.wear({ kind: 'qarishkhali', look: 6 }); h.m.wear({ kind: 'elva', look: 5 }); lab.run(900);
   for (const p of P) assert.deepEqual(p.m.players.map((x) => x.kind), ['elva', 'paskunji', 'qarishkhali']); for (const p of P) { assert.equal(p.m.players[2].look, 6); assert.equal(p.m.players[0].look, 5); } b.m.wear({ look: 6 }); b.m.wear({ kind: 'nonsense' }); lab.run(600); assert.equal(new Set(h.m.players.map((x) => x.look)).size, 3, 'two people never get one colour'); assert.equal(h.m.players[1].kind, 'paskunji');
-  assert.equal(h.m.start(), ''); lab.run(1500); const L = (p) => p.m.sim.planes.map((q) => [q.id, q.spec.id, q.look].join(':')).join(' '); assert.equal(L(b), L(h)); assert.equal(L(c), L(h)); assert.equal(b.m.sim.me.spec.id, 'paskunji'); assert.equal(c.m.sim.me.spec.mis, 2);
+  assert.equal(h.m.start(), ''); lab.run(1500); const L = (p) => p.m.sim.planes.map((q) => [q.id, q.spec.id, q.look].join(':')).join(' '); assert.equal(L(b), L(h)); assert.equal(L(c), L(h)); assert.equal(b.m.sim.me.spec.id, 'paskunji'); assert.equal(c.m.sim.me.spec.mis, 4);
   h.m.set({ age: 'old' }); h.m.lobby(); lab.run(400); h.m.start(); lab.run(1200); assert.ok(P.every((p) => p.m.sim.planes.every((q) => q.spec.id === 'merani')), 'in the classic age everybody flies the old plane');
 });
 test('a friend joins in the middle, leaves, a bot flies on, comes back to the old score', () => {

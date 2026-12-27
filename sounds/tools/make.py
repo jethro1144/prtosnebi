@@ -22,9 +22,10 @@ low = filt(cut('239138', 1.27, .11, .03), 55, 260); y = filt(x, 70); y += .55 * 
 for i in on: k = i * SR // 1000; m = min(len(low), len(y) - k); y[k:k + m] += low[:m] * .30
 a, b = on[5], on[-2]; w = int(.012 * SR); A = a * SR // 1000 - 60; near = [np.dot(y[A:A + 900], y[B:B + 900]) for B in range(b * SR // 1000 - 160, b * SR // 1000 + 40)]; B = b * SR // 1000 - 160 + int(np.argmax(near)); k = np.linspace(0, 1, w); y1 = y.copy(); y1[B - w:B] = y[B - w:B] * (1 - k) + y[A - w:A] * k
 s0 = on[0] * SR // 1000 - 60; g = np.tanh(y1 / abs(y1).max() * 2.1); g /= abs(g).max(); S['gun'] = (g[s0:B + 480] * .95, (A - s0) / SR, (B - s0) / SR); t0 = on[-1] * SR // 1000 - 60; tail = g[t0:t0 + int(.75 * SR)].copy(); tail *= np.linspace(1, 0, len(tail)) ** 1.3; S['tail'] = (tail * .95,)
-# my bullets in their metal: a sharp blow, thin plate and falling bits
-tick = [.1, 4.452, 7.284, 10.564, 12.41, 14.374, 17.52]; plate = [.148, .548, 1.164, 3.414, 4.052, 7.956, 6.32]; hood = [2.552, 6.42, 8.784, 4.356, 11.794, 17.2, 13.442]
-for i in range(6): r = 1 + (i % 3 - 1) * .05; S[f'hit{i}'] = (press(mix(.42, (cut('182263', tick[i], .42, .15, r), 1.25), (crisp(decay(cut('116645', plate[i], .24, .1, r), 75), 240), .8), (filt(cut('396686', hood[i], .2, .08, r), 60, 520), .30)), 1.6),)
+# my bullets in their metal: the heavy blow of a car bonnet, a pierced plate, and the ring of a small steel piece slowed down until it rings like a big one.
+# Most of it lies at 150-2500 Hz: my own cannon covers this place, and a sound that is only bright is left as a thin click
+tick = [.1, 4.452, 7.284, 10.564, 12.41, 14.374, 17.52]; plate = [.148, .548, 1.164, 3.414, 4.052, 7.956, 6.32]; hood = [2.552, 6.42, 8.784, 4.356, 11.794, 17.2, 13.442]; steel = [12.41, 14.374, 17.52, 12.824, 14.836, 18.146]
+for i in range(6): r = 1 + (i % 3 - 1) * .06; S[f'hit{i}'] = (press(mix(.42, (filt(cut('396686', hood[i], .26, .1, .80 * r), 100, 900), .42), (filt(decay(cut('116645', plate[i], .36, .12, .70 * r), 130), 380, 4800), 1.15), (filt(decay(cut('182263', steel[i], .40, .15, .38 * r), 150), 600, 5000), 1.9), (filt(decay(cut('116645', plate[i], .05, .02, 1.0), 9), 1200, 7000), .75)), 2.2),)
 # their bullets in my plane: the same metal, closer, lower and longer
 for i in range(5): r = .80 + (i % 3) * .05; S[f'slam{i}'] = (press(mix(.52, (crisp(decay(cut('116645', plate[i + 2], .4, .15, r), 170), 90), 1.0), (filt(cut('396686', hood[i + 2], .3, .12, r), 40, 900), .55), (cut('182263', tick[(i + 3) % 7], .5, .2, r), .8)), 1.9),)
 # a bullet passing close by
