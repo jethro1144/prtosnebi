@@ -1,5 +1,5 @@
 // How hard is it for a person? A modelled player of middling skill (sees with a delay, moves the mouse with limited speed and a shaky hand)
-// flies whole matches and holds the cross on the yellow mark. Usage: node tools/feel.mjs [level] [mode] [bots] [matches]; AGE=old for „მერანი“, KIND=<plane>, MISS=1 tells what became of the missiles
+// flies whole matches and holds the cross on the yellow mark. Usage: node tools/feel.mjs [level] [mode] [bots] [matches]; AGE=old for the P-51, KIND=<plane>, MISS=1 tells what became of the missiles
 import { readFileSync } from 'fs'; import { inflateRawSync } from 'zlib'; import { Vector3 as V, Quaternion as Q } from 'three';
 import { World, unpack, rng } from '../src/world.js'; import { Sim, aimPoint, fwd, follow, AIM, ahead } from '../src/sim.js';
 import { threat, sees, HELP } from '../src/missile.js'; if (process.env.HELP) Object.assign(HELP, JSON.parse(process.env.HELP)); import { KINDS } from '../src/planes.js'; if (process.env.JET) { const j = JSON.parse(process.env.JET); Object.assign(KINDS.elva.gun, j.gun); delete j.gun; Object.assign(KINDS.elva, j); }

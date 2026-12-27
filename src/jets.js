@@ -1,11 +1,10 @@
 // The bodies of the jets, drawn in code. Nose is -z, right is +x. Outer wings and tail are separate, so they can come off.
 import * as THREE from 'three';
-import { join, loft, wing, rod } from './shape.js';
+import { join, loft, wing, rod, both, mirror, moved, once } from './shape.js';
+import { jetPaint } from './paint.js';
+import { MORE } from './jets-more.js';
 
-const both = (S, o) => [wing(S, 1, o), wing(S, -1, o)], once = (f) => { let v; return () => v ||= f(); };
-const moved = (g, x, y, z, rz = 0) => { if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; };
-
-// „ელვა“: a light jet with one engine, the air intake under the nose, a big clear canopy and a cropped delta wing
+// F-16: a light jet with one engine, the air intake under the nose, a big clear canopy and a cropped delta wing
 const EL = { w: (x, t = .05) => { const l = -1.55 + .844 * (x - 1.35); return [x, .13 - (x - 1.35) * .006, l, 3.35 - .065 * (x - 1.35) - l, t]; } };
 const elva = once(() => {
   const body = loft([[-8.25, .02, .02, -.1, 2], [-7.7, .17, .16, -.1, 2], [-6.7, .40, .38, -.07, 2], [-5.5, .60, .57, -.02, 2.1], [-4.3, .76, .72, .03, 2.3], [-3, .92, .80, .03, 2.6], [-1.4, 1.06, .82, 0, 2.9], [.6, 1.12, .82, -.02, 3], [2.4, 1.08, .80, -.02, 2.8], [4.2, .94, .76, 0, 2.5], [5.8, .80, .72, .03, 2.2], [7.05, .70, .68, .05, 2]]);
@@ -20,8 +19,7 @@ const elva = once(() => {
   };
 });
 
-// „ქარიშხალი“: a wide, flat jet with an edge along the nose, intakes at the sides, two leaning fins and two flat nozzles
-const mirror = (f) => [f(1), f(-1)];
+// F-22: a wide, flat jet with an edge along the nose, intakes at the sides, two leaning fins and two flat nozzles
 const QA = (x, t = .045) => { const l = -2.6 + .9 * (x - 1.9); return [x, .1 - (x - 1.9) * .012, l, 4.9 - .3 * (x - 1.9) - l, t]; };
 const qarishkhali = once(() => {
   const body = loft([[-9, .02, .02, -.1, 1.7], [-8.4, .22, .18, -.1, 1.7], [-7.3, .50, .40, -.06, 1.65], [-6, .74, .60, -.02, 1.7], [-4.8, .88, .74, .03, 1.85], [-3.6, .98, .80, .06, 2.2], [-2, 1.15, .82, .06, 2.6], [0, 1.30, .80, .04, 3], [2, 1.40, .76, .03, 3.2], [4, 1.42, .68, .03, 3.2], [5.6, 1.38, .56, .04, 3.2], [6.7, 1.30, .40, .05, 3.4]]);
@@ -36,7 +34,7 @@ const qarishkhali = once(() => {
   };
 });
 
-// „ფასკუნჯი“: a heavy jet with long straight wings, an engine on each side, a hump behind the cockpit, one tall fin, and tanks under the wings
+// Su-25: a heavy jet with long straight wings, an engine on each side, a hump behind the cockpit, one tall fin, and tanks under the wings
 const PA = (x, t = .115) => { const l = -1.9 + .36 * (x - 1.2); return [x, .52 - (x - 1.2) * .045, l, 3.5 - .373 * (x - 1.2), t]; };
 const paskunji = once(() => {
   const body = loft([[-7.45, .12, .12, -.24, 2.2], [-7.15, .33, .34, -.21, 2.3], [-6.2, .53, .58, -.12, 2.5], [-5, .65, .78, .01, 2.7], [-3.6, .73, .92, .05, 2.9], [-1.8, .77, .96, .05, 3], [.6, .77, .92, .06, 3], [2.8, .69, .82, .12, 2.8], [4.6, .53, .66, .22, 2.4], [6.2, .35, .46, .36, 2.1], [7.3, .13, .22, .46, 2]]);
@@ -51,23 +49,11 @@ const paskunji = once(() => {
   };
 });
 
-// Two greys of the same colour with hard edges, a dark nose, the sign of the sun on the wing and on the tail, thin lines between the panels.
-const jetPaint = ({ nose, glare = -4.6, wing: w, fin: f, lines, side, tip, blot = 1 }) => /* glsl */`
-vec3 paint(out float rough,out float metal){vec3 p=vO,n=normalize(vON)*(gl_FrontFacing?1.:-1.);float sm=(vn(p*2.3)+vn(p*6.1)*.5)/1.5,ax=abs(p.x),fus=step(ax,${side.toFixed(2)});
-float q=vn(p*vec3(.62,.62,.40)*${blot.toFixed(2)}+7.3)*.7+vn(p*vec3(1.3,1.3,.8)*${blot.toFixed(2)}+2.1)*.3,wq=fwidth(q)*1.2;vec3 c=mix(uA,mix(uA,uB,.42),smoothstep(.52-wq,.52+wq,q));c=mix(c,uB,smoothstep(-.05,-.22,n.y+.05*(sm-.5)));if(uPat>.5)c=camo(c,p,n,smoothstep(-.05,-.22,n.y));
-float wn=fwidth(p.z);c=mix(c,mix(uA,vec3(.05),.6),1.-smoothstep(${nose.toFixed(2)}-wn,${nose.toFixed(2)}+wn,p.z));c=mix(c,uD,band(p.z,${nose.toFixed(2)},${(nose + .09).toFixed(2)})*fus);c=mix(c,vec3(.035,.04,.045),band(p.z,${(nose + .09).toFixed(2)},${glare.toFixed(2)})*step(.22,p.y)*step(ax,.34));
-c=mix(c,uC,smoothstep(${tip.toFixed(2)}-.02,${tip.toFixed(2)}+.02,ax));c=mix(c,uD,band(ax,${(tip - .16).toFixed(2)},${tip.toFixed(2)})*step(p.z,5.));
-vec2 e=vec2(ax-${w[0].toFixed(2)},p.z-${w[1].toFixed(2)});float R=${w[2].toFixed(2)},d=length(e);if(d<R*1.3&&n.y>.5){float k=fwidth(d);c=mix(c,uD,1.-smoothstep(R*1.2-k,R*1.2,d));c=mix(c,uC,mark(e,R,-1.));}
-float fin=step(${f[0].toFixed(2)},p.y)*step(3.,p.z)*step(.6,abs(n.x));c=mix(c,uC,fin*step(${f[1].toFixed(2)},p.y));c=mix(c,uD,fin*band(p.y,${(f[1] - .12).toFixed(2)},${f[1].toFixed(2)}));e=vec2(p.z-${f[2].toFixed(2)},p.y-${f[3].toFixed(2)});R=${f[4].toFixed(2)};d=length(e);if(fin>.5&&d<R*1.3){float k=fwidth(d);c=mix(c,uD,1.-smoothstep(R*1.18-k,R*1.18,d));c=mix(c,uC,mark(e,R,1.));}
-float pl=0.;${lines.z.map((z) => `pl+=ln(p.z,${z.toFixed(2)})*fus;`).join('')}${lines.x.map((x) => `pl+=ln(ax,${x.toFixed(2)})*step(1.05,ax)*step(p.z,4.6);`).join('')}pl+=step(1.2,ax)*step(ax,${(tip - .5).toFixed(2)})*(ln(p.z-ax*.55,${lines.d.toFixed(2)}))*.7;c*=1.-.5*clamp(pl,0.,1.);
-c*=.90+.2*sm;c*=1.-.45*smoothstep(5.2,7.4,p.z)*fus*(.5+.7*sm);
-float D=0.;D=max(D,uDm.x*smoothstep(${(.16 - side).toFixed(2)},${(-.64 - side).toFixed(2)},p.x)*step(p.z,4.6));D=max(D,uDm.y*smoothstep(${(side - .16).toFixed(2)},${(side + .64).toFixed(2)},p.x)*step(p.z,4.6));D=max(D,uDm.z*smoothstep(4.4,5.4,p.z)*max(step(.8,ax),step(.8,p.y)));D=max(D,uDm.w*smoothstep(3.2,5.,p.z)*fus);float b=smoothstep(1.0-D*.72,1.32-D*.5,vn(p*3.1)*.62+vn(p*8.3)*.38+.12);c=mix(c,vec3(.020,.018,.017),b*.9);rough=.42+.16*sm;metal=.22;gloss(sm,rough,metal);rough=mix(rough,.95,b);metal*=1.-b;return c;}
-`;
-
 export const JETS = {
   elva: { geo: elva, noz: [[0, .05, 7.97, .45]], flap: [2.6, .12], stab: [6.6, -.05], mid: { wl: [-3.7, .1, 1.6], wr: [3.7, .1, 1.6], tail: [0, 1.2, 6] }, paint: jetPaint({ nose: -6.2, side: 1.16, tip: 5.0, wing: [3.5, 1.75, .72], fin: [.95, 3.12, 5.75, 2.35, .5], lines: { z: [-3.1, -.9, 1.3, 3.3, 5.1], x: [2.2, 3.4, 4.4], d: 1.35 } }) },
   qarishkhali: { geo: qarishkhali, noz: [[-.68, .05, 7.77, .52, .36], [.68, .05, 7.77, .52, .36]], flap: [3.25, .1], stab: [7, 0], mid: { wl: [-4.2, .1, 1.8], wr: [4.2, .1, 1.8], tail: [0, 1, 6] }, paint: jetPaint({ nose: -7.5, glare: -6.1, side: 2.0, tip: 5.75, blot: .8, wing: [4.05, 2.2, .85], fin: [1.1, 2.55, 5.55, 1.85, .42], lines: { z: [-5.6, -3.6, -1.2, 1.4, 3.6, 5.6], x: [2.6, 3.8, 5], d: .9 } }) },
   paskunji: { geo: paskunji, noz: [[-1.16, .06, 5.32, .27], [1.16, .06, 5.32, .27]], flap: [1.05, .34], stab: [6.2, .82], mid: { wl: [-4.4, .3, 0], wr: [4.4, .3, 0], tail: [0, 1.4, 6] }, paint: jetPaint({ nose: -6.7, glare: -5.5, side: 1.8, tip: 6.0, blot: 1.35, wing: [3.55, .1, .72], fin: [1.2, 3.0, 6.05, 2.25, .5], lines: { z: [-4.9, -2.7, -.4, 1.8, 3.4], x: [2.2, 3.6, 5.2], d: -1 } }) },
+  ...MORE,
 };
 
 // the homing missile: a thin white body, small wings in front, larger ones behind

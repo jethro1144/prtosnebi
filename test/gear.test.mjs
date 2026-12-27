@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import { 
 test('levels: how much each one needs', () => {
   assert.equal(levelOf(0), 1); assert.equal(need(1), 0); for (let n = 2; n <= TOP; n++) { assert.ok(need(n) - need(n - 1) >= need(n - 1) - need(Math.max(1, n - 2)), 'never easier than the one before'); assert.equal(levelOf(need(n)), n); assert.equal(levelOf(need(n) - 1), n - 1); } assert.equal(levelOf(1e9), TOP);
   // an ordinary fight: eight shot down, one help, one missile evaded, brought to the end, every second one won
-  const one = 8 * XP.kill + XP.help + XP.evade + XP.finish + XP.win / 2; assert.ok(need(5) / one <= 5.5, 'all jets in about five fights: ' + need(5) / one); assert.ok(need(TOP) / one >= 40 && need(TOP) / one <= 60, 'the last level in 40-60 fights: ' + need(TOP) / one);
+  const one = 8 * XP.kill + XP.help + XP.evade + XP.finish + XP.win / 2; assert.equal(Object.keys(KINDS).length, 8); const last = Math.max(...Object.keys(KINDS).map((k) => opens('kind', k))); assert.ok(need(5) / one <= 5.5 && need(last) / one <= 11, 'five jets in about five fights, all in about ten: ' + need(last) / one); assert.ok(need(TOP) / one >= 40 && need(TOP) / one <= 60, 'the last level in 40-60 fights: ' + need(TOP) / one);
 });
 test('every level that opens something says so, and nothing opens without a word', () => {
   const at = new Set([...Object.keys(KINDS).map((k) => opens('kind', k)), ...[EMBLEMS, PAINTS, ARMS, EXTRA, SMOKES].flatMap((L, k) => L.map((_, i) => opens(k, i)))]); at.delete(1); assert.deepEqual([...at].sort((a, b) => a - b), Object.keys(NEWS).map(Number)); assert.equal(titleOf(9), ''); assert.equal(titleOf(10), 'ოსტატი'); assert.equal(titleOf(20), 'ლეგენდა');

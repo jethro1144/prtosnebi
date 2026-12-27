@@ -18,3 +18,6 @@ export function wing(S, side, { vertical = false, from = 0, to = 1, sub = 5 } = 
   for (const [o, d] of [[0, !flip], [(F.length - 1) * R, flip]]) for (let k = 1; k < R - 1; k++) d ? I.push(o, o + k + 1, o + k) : I.push(o, o + k, o + k + 1); const g = mesh(P, I); return g;
 }
 export const rod = (x, y, z0, z1, r) => { const g = new THREE.CylinderGeometry(r, r, z1 - z0, 8); g.rotateX(Math.PI / 2); g.translate(x, y, (z0 + z1) / 2); return g; };
+// both wings, a thing on both sides, a thing moved and turned about the length of the plane, a body that is drawn only when it is needed
+export const both = (S, o) => [wing(S, 1, o), wing(S, -1, o)], mirror = (f) => [f(1), f(-1)], once = (f) => { let v; return () => v ||= f(); };
+export const moved = (g, x, y, z, rz = 0) => { if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; };

@@ -1,5 +1,5 @@
 // Flies the rules without a screen: how fast, how tight, and whether the bots fight and survive the mountains.
-// Parts can run side by side: node tools/check.mjs flight - <plane> | bots <level> <plane>. The plane is „ელვა“ unless „merani“ or another one is named.
+// Parts can run side by side: node tools/check.mjs flight - <plane> | bots <level> <plane>. The plane is the F-16 (elva) unless „merani“ or another one is named.
 import { readFileSync } from 'fs'; import { inflateRawSync } from 'zlib'; import { Vector3 as V } from 'three';
 import { World, unpack } from '../src/world.js'; import { Sim, Plane, leadPoint, fwd } from '../src/sim.js'; import { KINDS } from '../src/planes.js';
 const m = unpack(new Uint8Array(inflateRawSync(readFileSync(new URL('../src/map.bin', import.meta.url))))), W = new World(m.H, m.layers); let top = 0; for (const h of m.H) top = Math.max(top, h); console.log(`map top ${top.toFixed(0)} m, towers ${W.towers.length}, houses ${W.houses.length}, clouds ${W.clouds.length}`);

@@ -1,6 +1,6 @@
 // What the pilot reads: aim, targets, missiles, speed, state of the plane, weapons. Drawn on its own canvas over the 3D picture.
 import * as THREE from 'three';
-import { PARTS, BACK, aimPoint, fwd, TIME } from './sim.js';
+import { PARTS, BACK as REST, aimPoint, fwd, TIME } from './sim.js';
 import { clamp } from './world.js';
 import { MIS, FLARE, good } from './missile.js';
 import { called } from './gear.js';
@@ -31,7 +31,7 @@ export class Hud {
     g.font = `700 ${px * u}px "Noto Sans Georgian",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(s, X + b / 2, y + 1.2 * u); return b;
   }
   // the way back into the fight: by itself in a moment, or at once with a key
-  back(me, x, y) { const g = this.g, u = this.u, w = 236 * u, k = clamp(me.deadT / BACK.person), on = me.deadT >= BACK.key; g.fillStyle = 'rgba(246,238,219,.28)'; g.fillRect(x - w / 2, y - 18 * u, w, 5 * u); g.fillStyle = INK.gold; g.fillRect(x - w / 2, y - 18 * u, w * k, 5 * u); g.globalAlpha = on ? 1 : .45; const b = this.cap('Space', x - w / 2, y + 14 * u, 15, 'left'); this.text('დაბრუნდი ახლავე', x - w / 2 + b + 12 * u, y + 20 * u, 17, INK.ivory, 'left', 650); g.globalAlpha = 1; }
+  back(me, x, y) { const g = this.g, u = this.u, w = 236 * u, k = clamp(me.deadT / REST.person), on = me.deadT >= REST.key; g.fillStyle = 'rgba(246,238,219,.28)'; g.fillRect(x - w / 2, y - 18 * u, w, 5 * u); g.fillStyle = INK.gold; g.fillRect(x - w / 2, y - 18 * u, w * k, 5 * u); g.globalAlpha = on ? 1 : .45; const b = this.cap('Space', x - w / 2, y + 14 * u, 15, 'left'); this.text('დაბრუნდი ახლავე', x - w / 2 + b + 12 * u, y + 20 * u, 17, INK.ivory, 'left', 650); g.globalAlpha = 1; }
   proj(p, cam) { v.copy(p).applyMatrix4(cam.matrixWorldInverse); const z = -v.z; v.applyMatrix4(cam.projectionMatrix); return { x: (v.x * .5 + .5) * this.W, y: (-v.y * .5 + .5) * this.H, on: z > 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1, z, vx: z > 0 ? v.x : -v.x, vy: z > 0 ? v.y : -v.y }; }
   say(s, t = 2.2, col = INK.ivory) { this.msg = { s, t, col }; }
   clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.cv.width, this.cv.height); }

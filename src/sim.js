@@ -23,7 +23,7 @@ export const AIM = { cone: .08, stay: .4, pull: .7 };
 export const HANDS = { hold: 1.5, calm: .22, pull: 1.3, brake: 28 };
 
 // Who flies: people and bots with their teams. ffa = everyone alone, coop = people against bots, teams = two sides, bots even them out.
-// In a modern fight everybody flies a jet, in a classic one „მერანი“.
+// In a modern fight everybody flies a jet, in a classic one the P-51.
 export function roster(mode, people, bots, age = 'new') {
   const L = people.map((p, i) => ({ id: i, owner: p.id, name: p.name, look: p.look, gear: p.gear, kind: fits(age, p.kind), human: true, team: mode === 'ffa' ? i : mode === 'coop' ? 0 : p.team ? 1 : 0 })), used = new Set(L.map((p) => p.look)), free = [1, 2, 3, 4, 5, 6, 7, 0].filter((k) => !used.has(k)); if (!free.length) free.push(1);
   for (let i = 0; i < evenBots(mode, people.length, bots) && L.length < MAX; i++) { const n = [0, 1].map((t) => L.filter((p) => p.team === t).length); L.push({ id: L.length, owner: 0, name: NAMES[i % NAMES.length], look: free[i % free.length], gear: [i % 7, [0, 1, 0, 2, 3, 0, 1, 2][i % 8]], kind: ERAS[era(age)][(i + 1) % ERAS[era(age)].length], human: false, team: mode === 'ffa' ? L.length : mode === 'coop' ? 1 : n[1] <= n[0] ? 1 : 0 }); } return L;
