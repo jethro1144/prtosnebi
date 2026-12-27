@@ -1,0 +1,8 @@
+node_modules/
+dist/
+sounds/raw/
+*.f32
+tools/shots/
+__pycache__/
+.claude/
+.env*

@@ -1,0 +1,1 @@
+{"name":"prtosnebi","private":true,"type":"module","scripts":{"map":"node tools/make-map.mjs","build":"node build.mjs","pack":"node tools/pack.mjs","test":"node --test test/*.test.mjs"},"dependencies":{"@fontsource-variable/noto-sans-georgian":"^5.2.0","esbuild":"^0.25.10","peerjs":"^1.5.5","three":"^0.180.0"}}

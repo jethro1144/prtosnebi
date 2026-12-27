@@ -1,0 +1,39 @@
+# Cuts and layers the real recordings in ../raw into src/sounds.bin (mono, 32 kHz, 8-bit mu-law) for the game.
+# File: uint32 length of the JSON, the JSON [{n, at, len, a?, b?}] (a and b = loop points in samples), then the bytes.
+import numpy as np, pathlib, sys, json, struct
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); from spec import raw, SR, sheet; from find import env, about
+OUT = 32000; L = lambda n, a, b: np.fromfile(raw / f'{n}.f32', np.float32)[int(a * SR):int(b * SR)].astype(np.float64); db = lambda x: 10 ** (x / 20)
+def filt(x, lo=0, hi=1e9, slope=2):  # soft band edges, done on the spectrum
+    S = np.fft.rfft(x, len(x) + 4096); f = np.fft.rfftfreq(len(x) + 4096, 1 / SR); g = 1 / (1 + (f / hi) ** (2 * slope)); g = g * (1 - 1 / (1 + (f / max(lo, 1e-3)) ** (2 * slope)) if lo else 1); return np.fft.irfft(S * g)[:len(x)]
+def rate(x, r): n = int(len(x) / r); return np.interp(np.arange(n) * r, np.arange(len(x)), filt(x, hi=min(1, 1 / r) * 21000, slope=6) if r > 1 else x)
+def onset(x): e = env(x, 1); return max(0, int(np.argmax(e > .3 * e.max())) - 1) * SR // 1000
+def cut(n, t, dur, fade=.06, r=1.0): x = rate(L(n, t - .02, t + dur * r + .05), r); x = x[max(0, onset(x) - 24):][:int(dur * SR)].copy(); k = int(fade * SR); x[-k:] *= np.linspace(1, 0, k) ** 1.5; x[:24] *= np.linspace(0, 1, 24); return x / abs(x).max()
+def decay(x, ms): return x * np.exp(-np.arange(len(x)) / SR / (ms / 1000))
+def crisp(x, lo): y = filt(x, lo); y = y + 1.6 * filt(y, 1500); return y / abs(y).max()
+def mix(dur, *parts): y = np.zeros(int(dur * SR)); [y.__setitem__(slice(0, min(len(x), len(y))), y[:min(len(x), len(y))] + x[:len(y)] * g) for x, g in parts]; return y
+def press(y, drive, top=.97): y = np.tanh(y / abs(y).max() * drive); k = int(.02 * SR); y[-k:] *= np.linspace(1, 0, k); return y / abs(y).max() * top
+S = {}
+# guns: a real burst of the 12.7 mm M3P, 15 shots a second; a low body from another real 12.7 mm under every shot
+x = L('160355', .60, 3.06); e = env(x, 1); on = []
+for i in range(3, len(e)):
+    if e[i] > 2.0 * e[max(0, i - 9):i - 1].mean() and e[i] > .10 and i < 1690 and (not on or i - on[-1] > 45): on.append(i)
+print('shots', len(on), 'gaps ms', np.diff(on).tolist())
+low = filt(cut('239138', 1.27, .11, .03), 55, 260); y = filt(x, 70); y += .55 * (filt(x, 2200) * 1.0)
+for i in on: k = i * SR // 1000; m = min(len(low), len(y) - k); y[k:k + m] += low[:m] * .30
+a, b = on[5], on[-2]; w = int(.012 * SR); A = a * SR // 1000 - 60; near = [np.dot(y[A:A + 900], y[B:B + 900]) for B in range(b * SR // 1000 - 160, b * SR // 1000 + 40)]; B = b * SR // 1000 - 160 + int(np.argmax(near)); k = np.linspace(0, 1, w); y1 = y.copy(); y1[B - w:B] = y[B - w:B] * (1 - k) + y[A - w:A] * k
+s0 = on[0] * SR // 1000 - 60; g = np.tanh(y1 / abs(y1).max() * 2.1); g /= abs(g).max(); S['gun'] = (g[s0:B + 480] * .95, (A - s0) / SR, (B - s0) / SR); t0 = on[-1] * SR // 1000 - 60; tail = g[t0:t0 + int(.75 * SR)].copy(); tail *= np.linspace(1, 0, len(tail)) ** 1.3; S['tail'] = (tail * .95,)
+# my bullets in their metal: a sharp blow, thin plate and falling bits
+tick = [.1, 4.452, 7.284, 10.564, 12.41, 14.374, 17.52]; plate = [.148, .548, 1.164, 3.414, 4.052, 7.956, 6.32]; hood = [2.552, 6.42, 8.784, 4.356, 11.794, 17.2, 13.442]
+for i in range(6): r = 1 + (i % 3 - 1) * .05; S[f'hit{i}'] = (press(mix(.42, (cut('182263', tick[i], .42, .15, r), 1.25), (crisp(decay(cut('116645', plate[i], .24, .1, r), 75), 240), .8), (filt(cut('396686', hood[i], .2, .08, r), 60, 520), .30)), 1.6),)
+# their bullets in my plane: the same metal, closer, lower and longer
+for i in range(5): r = .80 + (i % 3) * .05; S[f'slam{i}'] = (press(mix(.52, (crisp(decay(cut('116645', plate[i + 2], .4, .15, r), 170), 90), 1.0), (filt(cut('396686', hood[i + 2], .3, .12, r), 40, 900), .55), (cut('182263', tick[(i + 3) % 7], .5, .2, r), .8)), 1.9),)
+# a bullet passing close by
+for i, t in enumerate((2.38, 3.006, 3.592, 4.208)): S[f'zip{i}'] = (press(decay(filt(cut('675602', t, .16, .08), 500), 38), 1.3, .9),)
+def ulaw(x): m = np.log1p(255 * np.minimum(1, abs(x))) / np.log(256); return np.round(np.sign(x) * m * 127 + 128).clip(0, 255).astype(np.uint8)
+J, D, at = [], [], 0
+for n, v in S.items():
+    z = rate(v[0], SR / OUT); q = ulaw(z); d = {'n': n, 'at': at, 'len': len(q)}
+    if len(v) > 1: d['a'], d['b'] = round(v[1] * OUT), round(v[2] * OUT)
+    J.append(d); D.append(q.tobytes()); at += len(q); bnd, tn, l, ms = about(v[0]); e10 = env(v[0], 10); print(f'{n:6} {len(q) / OUT:.2f}s  energy % <200 -600 -2k -6k -20k {bnd}  rms first 80 ms {20 * np.log10(np.sqrt((v[0][:3840] ** 2).mean())):.1f} dB  tones {tn[:5]}  -20 dB after {ms} ms', d.get('a', ''), d.get('b', ''))
+j = json.dumps(J, separators=(',', ':')).encode(); out = pathlib.Path(__file__).resolve().parents[2] / 'src' / 'sounds.bin'; out.write_bytes(struct.pack('<I', len(j)) + j + b''.join(D)); print('sounds.bin', round(out.stat().st_size / 1024), 'KB')
+if len(sys.argv) > 1: g, a_, b_ = S['gun']; sheet([('gun, looped twice, then tail', np.concatenate([g[:int(b_ * SR)], g[int(a_ * SR):int(b_ * SR)], S['tail'][0]])), ('hits', np.concatenate([S[f'hit{i}'][0] for i in range(6)])), ('slams', np.concatenate([S[f'slam{i}'][0] for i in range(5)])), ('zips', np.concatenate([S[f'zip{i}'][0] for i in range(4)]))], sys.argv[1])
