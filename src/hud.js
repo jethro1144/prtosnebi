@@ -23,7 +23,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 export class Hud {
   constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.feed = []; this.hitT = 0; this.killT = 0; this.msg = null; this.hurtDir = []; this.fps = 60; this.showFps = true; this.net = null; this.scale = 1; this.table = false; this.pal = PAL.plain; this.key = () => ''; }
   colours(cb) { this.pal = cb ? PAL.cb : PAL.plain; }
-  size() { const k = this.k = Math.min(devicePixelRatio || 1, 1.5); this.W = innerWidth; this.H = innerHeight; this.cv.width = this.W * k; this.cv.height = this.H * k; this.u = clamp(this.H / 900, .8, 1.35) * this.scale; }
+  size() { const k = this.k = Math.min(devicePixelRatio || 1, this.dense || 1.5); this.W = innerWidth; this.H = innerHeight; this.cv.width = this.W * k; this.cv.height = this.H * k; this.u = clamp(this.H / 900, .8, 1.35) * this.scale; }
   text(s, x, y, px, col = INK.ivory, al = 'left', wt = 600, st = 'semi-condensed') { const g = this.g; g.font = `${wt} ${px * this.u}px "Noto Sans Georgian",sans-serif`; g.fontStretch = st; g.textAlign = al; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.lineWidth = 3 * this.u; g.strokeStyle = 'rgba(8,24,32,.55)'; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); return g.measureText(s).width; }
   // the cap of a key; x is its left edge, its middle or its right edge
   cap(s, x, y, px = 14, al = 'center', fill = 'rgba(8,24,32,.6)', max = 999) {

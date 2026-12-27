@@ -7,15 +7,17 @@ import { clamp } from './world.js';
 
 const N = 92, POOL = 14, STEP = .034, OLD = 3.6, a = new THREE.Vector3(), b = new THREE.Vector3(), s = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, -1);
 export class Rockets {
-  constructor(scene, env, fx) {
-    this.fx = fx; this.now = 0; this.map = new Map(); const mat = new THREE.MeshStandardMaterial({ color: '#dfe0db', roughness: .45, metalness: .25, envMap: env });
-    this.pool = Array.from({ length: POOL }, () => { const o = new THREE.Mesh(ROCKET(), mat); o.frustumCulled = false; o.position.y = -900; scene.add(o); return { o, n: 0, x: new Float32Array(N * 5), t: 0, m: null, at: new THREE.Vector3() }; });
+  constructor(scene, fx) {
+    this.fx = fx; this.now = 0; this.map = new Map(); 
+    this.pool = Array.from({ length: POOL }, () => { const o = new THREE.Mesh(ROCKET()); o.frustumCulled = false; o.position.y = -900; scene.add(o); return { o, n: 0, x: new Float32Array(N * 5), t: 0, m: null, at: new THREE.Vector3() }; });
     const g = this.g = new THREE.BufferGeometry(), I = []; this.P = new THREE.BufferAttribute(new Float32Array(POOL * N * 6), 3); this.A = new THREE.BufferAttribute(new Float32Array(POOL * N * 8), 4); for (const x of [this.P, this.A]) x.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', this.P); g.setAttribute('aA', this.A);
     for (let k = 0; k < POOL; k++) for (let i = 0; i < N - 1; i++) { const j = (k * N + i) * 2; I.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); } g.setIndex(I);
     // aA: side of the ribbon, age 0..1, way along the trail in metres, thickness of the smoke
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: 'in vec4 aA;out vec4 vA;out vec3 vP;void main(){vA=aA;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', fragmentShader: `out highp vec4 O;${LIGHT}in vec4 vA;in vec3 vP;float h2(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*37.);}float n2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
 void main(){float w=.6+vA.y*3.,k=n2(vec2(vA.z/w*.42,vA.x*1.6+7.))*.62+n2(vec2(vA.z/w*1.1,vA.x*3.3+3.))*.38;float e=1.-smoothstep(.25,1.,abs(vA.x)+(.5-k)*(.35+.9*vA.y));float al=vA.w*e*pow(1.-vA.y,1.25)*mix(1.,.45+k*.9,smoothstep(0.,.35,vA.y));vec3 c=vec3(1.02,.99,.95)*(.72+.34*k+.12*vA.x);c=haze(c,vP,cameraPosition)+vec3(9.,3.6,.9)*(1.-smoothstep(0.,.022,vA.y))*step(.7,vA.w);O=vec4(c*al,al);}` })); m.frustumCulled = false; m.renderOrder = 7; scene.add(m);
   }
+  // m: the simple paint of the light mode, or none
+  dress(m, env) { if (!m) m = this.own ||= new THREE.MeshStandardMaterial({ color: '#dfe0db', roughness: .45, metalness: .25, envMap: env }); for (const k of this.pool) k.o.material = m; }
   clear() { this.map.clear(); for (const k of this.pool) { k.m = null; k.n = 0; if (this.set) k.o.visible = false; } }
   slot(m) { let k = this.map.get(m); if (k) return k; k = this.pool.filter((x) => !x.m).sort((x, y) => x.n - y.n || y.end - x.end)[0]; if (!k) return null; k.m = m; k.n = 0; k.t = 0; k.way = 0; this.map.set(m, k); return k; }
   // al: how far the picture is between two steps of the rules
