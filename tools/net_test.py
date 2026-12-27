@@ -1,14 +1,15 @@
 # Real pages in one headless Chromium play together. Usage: net_test.py link|lan|errors|duel|lock
-import pathlib, sys, time, threading, subprocess, http.server, functools
+import os, pathlib, sys, time, threading, subprocess, http.server, functools
 from playwright.sync_api import sync_playwright
 here = pathlib.Path(__file__).parent; dist = here.parent / 'dist'; part = sys.argv[1]; T0 = time.time(); srv = None
+BASE = os.environ.get('BASE', '')  # e.g. the public page; empty: the local build
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 if part == 'lan':
     PORT = 5241; ps = f"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -Path '{here.parent}\\lan\\server.cs'; [LanGame]::Run('{dist}', {PORT}, $true, $false)"
     srv = subprocess.Popen(['powershell', '-NoProfile', '-Command', ps], stdout=subprocess.PIPE, text=True, encoding='utf-8'); print('server:', srv.stdout.readline().strip() != '' )
 else:
-    PORT = {'link': 5242, 'errors': 5243, 'duel': 5244, 'lock': 5245}[part]; web = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(H, directory=str(dist))); threading.Thread(target=web.serve_forever, daemon=True).start()
+    PORT = {'link': 5242, 'errors': 5243, 'duel': 5244, 'lock': 5245}[part]; BASE = BASE or f'http://localhost:{PORT}/'; web = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(H, directory=str(dist))); threading.Thread(target=web.serve_forever, daemon=True).start()
 def say(*a): print(f'{time.time() - T0:5.1f}s', *a, flush=True)
 INFO = "() => { const f = __fr, m = f.match, s = f.sim; return { state: f.state, shown: f.shown, host: m && m.host, phase: m && m.phase, ping: m && Math.round(m.ping), people: m && m.players.map(p => p.name), planes: s.planes.length, t: +s.t.toFixed(1), me: s.me && s.me.name, mine: s.planes.filter(p => p.mine).length, fps: Math.round(f.hud.fps) } }"
 SNAP = "() => { const s = __fr.sim; return { clk: s.clk, L: s.planes.map(p => ({ id: p.id, mine: p.mine, dead: p.dead, life: p.life, p: p.p.toArray(), v: p.v.toArray(), k: [p.name, p.kills, p.deaths] })) } }"
@@ -35,7 +36,7 @@ with sync_playwright() as p:
         return g
     inroom = lambda g: g.wait_for_function("__fr.shown === 'room' || !document.querySelector('#err').hidden"); fight = lambda g: g.wait_for_function("__fr.state === 'play' && __fr.sim.me")
     if part in ('duel', 'lock'):
-        h = page(f'http://127.0.0.1:{PORT}/', None, 'host'); h.get_by_role('tab', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); g = page(link, 'გიორგი', 'g'); g.get_by_role('button', name='შესვლა').click(); inroom(g); h.wait_for_function('__fr.match.players.length === 2')
+        h = page(BASE, None, 'host'); h.get_by_role('tab', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); g = page(link, 'გიორგი', 'g'); g.get_by_role('button', name='შესვლა').click(); inroom(g); h.wait_for_function('__fr.match.players.length === 2')
         if part == 'lock':
             for x in (h, g): x.evaluate('() => { __fr.nolock = false; __fr.auto(false); }')
             LOCK = "() => ({ shown: __fr.shown, state: __fr.state, lock: !!document.pointerLockElement, auto: __fr.sim.me && __fr.sim.me.auto })"
@@ -50,13 +51,13 @@ with sync_playwright() as p:
             h.evaluate("() => { const s = __fr.sim; s.t = 355; __fr.match.t0 = 0; }"); h.wait_for_function("__fr.shown === 'over'", timeout=20000); g.wait_for_function("__fr.shown === 'over'", timeout=8000); say('over: same table', table(h) == table(g), table(h)); say(h.locator('#over h2').inner_text(), '|', g.locator('#over h2').inner_text(), '| guest sees', g.locator('#owait').is_visible(), g.locator('#over .again').is_visible()); h.screenshot(path=str(here / 'shots' / 'duel-over.jpg'), type='jpeg')
             h.get_by_role('button', name='კიდევ ერთხელ').click(); h.wait_for_timeout(1500); say('again', h.evaluate(INFO)['t'], g.evaluate(INFO)['t'], g.evaluate(INFO)['state'])
     elif part == 'errors':
-        base = f'http://127.0.0.1:{PORT}/'; g = page(base + '#r=ZZZZZ2', 'ვინმე', 'g'); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('wrong code:', g.locator('#err').inner_text())
+        base = BASE; g = page(base + '#r=ZZZZZ2', 'ვინმე', 'g'); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('wrong code:', g.locator('#err').inner_text())
         h = page(base, None, 'h'); h.get_by_role('tab', name='მეგობრებთან').click(); h.locator('#name').fill('მასპინძელი'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('room', h.evaluate(INFO))
         g.goto(link); g.reload(); g.wait_for_function('window.__fr && __fr.state === "menu"'); g.evaluate("() => { const f = window.JSON.stringify; JSON.stringify = (o, ...a) => f(o && o.k === 'hi' ? { ...o, v: 0 } : o, ...a); }"); g.get_by_role('button', name='შესვლა').click(); g.wait_for_function("!document.querySelector('#err').hidden"); say('old version:', g.locator('#err').inner_text())
         h.evaluate("() => { __fr.match.set({ bots: 0, mode: 'ffa' }); }"); h.get_by_role('button', name='დაწყება').click(); h.wait_for_timeout(200); say('alone:', h.locator('#rsay').inner_text(), h.evaluate(INFO)['shown'])
     else:
         if part == 'link':
-            h = page(f'http://127.0.0.1:{PORT}/', None, 'host'); h.get_by_role('tab', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('link', link)
+            h = page(BASE, None, 'host'); h.get_by_role('tab', name='მეგობრებთან').click(); h.locator('#name').fill('ლაშა'); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); link = h.locator('#room .rlink').inner_text(); say('link', link)
             g1 = page(link, 'გიორგი', 'g1'); g1.get_by_role('button', name='შესვლა').click()
         else:
             link = f'http://localhost:{PORT}/'; h = page(link, 'ლაშა', 'host'); h.wait_for_timeout(400); h.get_by_role('button', name='ოთახის შექმნა').click(); inroom(h); say('address', h.locator('#room .rlink').inner_text()); g1 = page(link, 'გიორგი', 'g1'); g1.wait_for_timeout(600); g1.get_by_role('button', name='ოთახში შესვლა').click()
