@@ -17,7 +17,7 @@ export const NAMES = ['ელვარე', 'გრიგალი', 'ნია�
 // stay: how much the aim turns together with the mark; pull: how much the guns correct the last bit.
 export const AIM = { cone: .08, stay: .4, pull: .7 };
 // The hands of the pilot. hold: near an enemy the bank stays where the turn left it (seconds it stays after the last one), calm: how fast the wings go level when nobody is near;
-// pull: W pulls this many times harder than the mouse, paid with speed; brake: what S takes off (m/s² at full speed, times the pace of the plane)
+// pull: S pulls the nose up and W pushes it down this many times harder than the mouse, paid with speed; brake: what Ctrl takes off (m/s² at full speed, times the pace of the plane)
 export const HANDS = { hold: 1.5, calm: .22, pull: 1.3, brake: 28 };
 
 // Who flies: people and bots with their teams. ffa = everyone alone, coop = people against bots, teams = two sides, bots even them out.
@@ -117,11 +117,11 @@ export class Sim {
     const s = p.spec, K = p.ctl, v = Math.max(1, p.speed);
     // the instructor: turns the nose towards the aim, the way the mouse asks
     const t = aim.applyQuaternion(qi.copy(p.q).conjugate()), ang = Math.acos(clamp(-t.z, -1, 1)), phi = Math.atan2(t.x, t.y), pe = Math.atan2(t.y, -t.z), ye = Math.atan2(t.x, Math.max(.05, -t.z));
-    const rt = a.set(1, 0, 0).applyQuaternion(p.q), up = b.set(0, 1, 0).applyQuaternion(p.q), bank = Math.atan2(-rt.y, up.y), push = t.y < 0 && ang < .42 && Math.abs(phi) > 2.2, keep = p.human && !p.auto && p.busy > 0, w = push ? 0 : keep ? sstep(.015, .11, ang) : sstep(.05, .3, ang), wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+    const rt = a.set(1, 0, 0).applyQuaternion(p.q), up = b.set(0, 1, 0).applyQuaternion(p.q), bank = Math.atan2(-rt.y, up.y), dive = K.push && !K.pull, push = t.y < 0 && ang < .42 && Math.abs(phi) > 2.2, keep = p.human && !p.auto && p.busy > 0, w = push ? 0 : keep ? sstep(.015, .11, ang) : sstep(.05, .3, ang), wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
     const lossW = (p.loss('wl') + p.loss('wr')) / 2, tail = 1 - .6 * p.loss('tail') ** 1.5, auth = clamp((v - 14) / (s.corner - 14), .16, 1) * tail, skill = p.human ? 1 : lerp(.92, 1, this.level.turn);
-    let roll = K.roll ? K.roll * s.roll : K.pull && !p.low ? 0 : clamp(4.2 * (p.low ? -bank : lerp(keep ? 0 : wrap(clamp(ye * 2.6, -1.1, 1.1) - bank) * (p.human && !p.auto ? HANDS.calm : .75), phi, w)), -s.roll, s.roll); // W near the ground turns the wings level first, so it always pulls away from it
+    let roll = K.roll ? K.roll * s.roll : K.pull && !p.low || dive ? 0 : clamp(4.2 * (p.low ? -bank : lerp(keep ? 0 : wrap(clamp(ye * 2.6, -1.1, 1.1) - bank) * (p.human && !p.auto ? HANDS.calm : .75), phi, w)), -s.roll, s.roll); // S near the ground turns the wings level first, so it always pulls away from it
     roll = roll * Math.min(1, auth * 1.25) + (p.loss('wl') ** 2 - p.loss('wr') ** 2) * -.62;
-    const wm = (K.pull || K.hard ? HANDS.pull : 1) * Math.min(s.pitch * auth, s.gmax * (1 - .4 * lossW) / v) * (p.human || p.ai.panic ? 1 : this.level.turn * p.ai.hand), pull = t.y < 0 && !push ? (ang > .42 ? 0 : 1) : 1; const pitch = K.pull ? p.low && up.y < .3 ? 0 : wm : clamp(5 * pe * pull, -s.push * auth, wm), yaw = clamp(3.2 * ye, -s.yaw, s.yaw) * auth * (1 - .9 * w);
+    const wm = (K.pull || K.hard ? HANDS.pull : 1) * Math.min(s.pitch * auth, s.gmax * (1 - .4 * lossW) / v) * (p.human || p.ai.panic ? 1 : this.level.turn * p.ai.hand), pull = t.y < 0 && !push ? (ang > .42 ? 0 : 1) : 1; const pitch = K.pull ? p.low && up.y < .3 ? 0 : wm : dive ? -s.push * HANDS.pull * auth : clamp(5 * pe * pull, -s.push * auth, wm), yaw = clamp(3.2 * ye, -s.yaw, s.yaw) * auth * (1 - .9 * w);
     const k1 = 1 - Math.exp(-dt / .1), k2 = 1 - Math.exp(-dt / .075); p.w.x += (pitch - p.w.x) * k1; p.w.y += (-yaw - p.w.y) * k1; p.w.z += (-roll * skill - p.w.z) * k2;
     const m = p.w.length(); if (m > 1e-6) p.q.multiply(dq.setFromAxisAngle(c.copy(p.w).divideScalar(m), m * dt)).normalize();
     // energy: height, speed and hard turns are paid from one purse
