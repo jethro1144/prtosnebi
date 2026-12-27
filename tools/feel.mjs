@@ -1,5 +1,5 @@
 // How hard is it for a person? A modelled player of middling skill (sees with a delay, moves the mouse with limited speed and a shaky hand)
-// flies whole matches and holds the cross on the yellow mark. Usage: node tools/feel.mjs [level] [mode] [bots] [matches]; AGE=old for „მერანი“
+// flies whole matches and holds the cross on the yellow mark. Usage: node tools/feel.mjs [level] [mode] [bots] [matches]; AGE=old for „მერანი“, KIND=<plane>
 import { readFileSync } from 'fs'; import { inflateRawSync } from 'zlib'; import { Vector3 as V, Quaternion as Q } from 'three';
 import { World, unpack, rng } from '../src/world.js'; import { Sim, aimPoint, fwd, follow, AIM } from '../src/sim.js';
 import { threat } from '../src/missile.js'; import { KINDS } from '../src/planes.js'; if (process.env.JET) { const j = JSON.parse(process.env.JET); Object.assign(KINDS.elva.gun, j.gun); delete j.gun; Object.assign(KINDS.elva, j); }
@@ -7,7 +7,7 @@ if (process.env.AIM) Object.assign(AIM, JSON.parse(process.env.AIM));
 const [, , level = 'easy', mode = 'ffa', bots = '4', N = '8'] = process.argv, m = unpack(new Uint8Array(inflateRawSync(readFileSync(new URL('../src/map.bin', import.meta.url))))), W = new World(m.H, m.layers), dt = 1 / 60;
 let ram = 0, kills = 0, deaths = 0, crash = 0, shots = 0, hits = 0, T = 0, on = 0, seen = 0, wins = 0, first = [], ready = 0, W1 = { gun: 0, mis: 0 }, D1 = { gun: 0, mis: 0 }, came = 0, got = 0, sent = 0;
 for (let seed = 1; seed <= +N; seed++) {
-  const s = new Sim(W, { level, mode, seed, bots: +bots, age: process.env.AGE || 'new' }), p = s.me, R = rng(seed * 7 + 1), aim = p.ctl.aim.clone(), up = new V(0, 1, 0), eye = [], a = new V(), b = new V(), w = new V(); let lkT = 0, seenM = null, seenT = 0, wise = 0, tg = null, ex = 0, ey = 0, tf = 0, vx = 0, vy = 0;
+  const s = new Sim(W, { level, mode, seed, bots: +bots, age: process.env.AGE || 'new', kind: process.env.KIND || '' }), p = s.me, R = rng(seed * 7 + 1), aim = p.ctl.aim.clone(), up = new V(0, 1, 0), eye = [], a = new V(), b = new V(), w = new V(); let lkT = 0, seenM = null, seenT = 0, wise = 0, tg = null, ex = 0, ey = 0, tf = 0, vx = 0, vy = 0;
   while (!s.over && s.t < 360) {
     if (!p.dead) {
       if (!tg || tg.dead || tg.cloud || R() < dt * .15) { tg = null; let bs = 1e9; for (const q of s.planes) if (q.team !== p.team && !q.dead && !q.cloud) { const r = a.copy(q.p).sub(p.p).length(), k = r + 500 * a.angleTo(aim); if (k < bs) { bs = k; tg = q; } } }

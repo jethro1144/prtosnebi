@@ -6,7 +6,7 @@ import { KINDS, era, fits } from './planes.js';
 import { clamp } from './world.js';
 import { MIS, FLARE, shell, drop, late, put as mput, over } from './missile.js';
 
-export const VER = 3, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
+export const VER = 4, PEOPLE = 8, RATE = 1000 / 30, LOST = 6000, BOTS = 8, SIZE = 54, MSIZE = 27;
 const MODES = ['ffa', 'coop', 'teams'], LEV = ['easy', 'normal', 'hard'], WHY = ['ground', 'ram', ...PARTS], num = (x, a, b, d = a) => Number.isFinite(x) ? clamp(x, a, b) : d;
 export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14).trim();
 
@@ -48,6 +48,9 @@ export class Match {
 
   // what the host decides in the room
   set(o) { if (!this.host) return; if ('age' in o) this.cfg.age = era(o.age); if (MODES.includes(o.mode)) this.cfg.mode = o.mode; if (LEV.includes(o.level)) this.cfg.level = o.level; if ('bots' in o) this.cfg.bots = num(o.bots | 0, 0, BOTS); this.room(); }
+  // another plane or colour, chosen in the hangar while waiting in the room; it counts from the next fight
+  wear(o) { Object.assign(this.me, o); if (this.host) { this.dressed(this.players.find((p) => p.id === this.me.id), o); } else if (this.phase !== 'end' && this.phase !== 'join') this.link.text(0, { k: 'me', look: this.me.look, kind: this.me.kind }); }
+  dressed(p, o) { if (!p) return; if ('look' in o) { const used = new Set(this.players.filter((q) => q !== p).map((q) => q.look)), k = num(o.look | 0, 0, 7); if (!used.has(k)) p.look = k; } if (KINDS[o.kind]) p.kind = o.kind; this.room(); }
   side(id, team) { const p = this.players.find((x) => x.id === id); if (!this.host || !p) return; p.team = team ? 1 : 0; this.room(); }
   start(seed = Math.random() * 1e9 | 0) {
     if (!this.host) return; const L = roster(this.cfg.mode, this.players, this.cfg.bots, this.cfg.age); if (new Set(L.map((p) => p.team)).size < 2) return 'alone';
@@ -84,7 +87,7 @@ export class Match {
   // receiving, in order
   read(c, m) {
     if (!m || typeof m !== 'object') return; const s = this.sim; if (this.host) {
-      const x = this.conn.get(c); if (!x) return; x.at = this.clock(); if (m.k === 'hi') return this.greet(c, x, m); const who = x.id; if (!who) return; if (m.k === 'bye') { this.link.drop(c); return this.left(c); } if (!s) return;
+      const x = this.conn.get(c); if (!x) return; x.at = this.clock(); if (m.k === 'hi') return this.greet(c, x, m); const who = x.id; if (!who) return; if (m.k === 'bye') { this.link.drop(c); return this.left(c); } if (m.k === 'me') return this.dressed(this.players.find((p) => p.id === who), m); if (!s) return;
       if (m.k === 'hit') for (const h of (Array.isArray(m.h) ? m.h : []).slice(0, 60)) { const p = s.by(h[0]), by = s.by(h[4]); if (!p || !by || by.owner !== who || !by.human) continue; if (p.mine) this.struck(h); else this.to(p.owner, { k: 'hit', h: [h] }); }
       else if (m.k === 'kill') { const p = s.by(m.id); if (!p || p.owner !== who || p.mine || p.dead || !WHY.includes(m.why)) return; s.fall(p, s.by(m.by), m.why, s.by(m.help), { torn: PARTS.includes(m.torn) ? m.torn : '', gone: m.gone, spin: num(m.spin, -8, 8, 3), w: m.w }); this.all({ ...m, sc: s.planes.map((q) => this.line(q)) }); }
       else if (m.k === 'orb') { const o = this.world.orbs[m.i], p = s.by(m.id); if (o && o.t <= 0 && p && p.owner === who && !p.dead) s.take(m.i, p); }
