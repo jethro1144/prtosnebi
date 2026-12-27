@@ -9,6 +9,7 @@ export const MERANI = {
   id: 'merani', name: 'მერანი', stall: 42, corner: 92, thrust: 15.5, boost: 12, cd: 7.2e-4, ci: 1.1e-3, pitch: 1.06, push: .6, yaw: .36, roll: 3.1, gmax: 106,
   hp: { eng: 62, wl: 86, wr: 86, tail: 84, hull: 110 }, gun: { rate: 26, dmg: 8.2, speed: 860, life: 1.3, spread: .0042, heat: .155, cool: .34 }, muzzles: [[-2.9, .28, -3.1], [2.9, .28, -3.1]],
 };
+export const TANK = .45; // below this share of the body's health the fuel tank burns
 export const LEVELS = { easy: { err: .03, turn: .74, range: 600, react: .42, lead: .9, dodge: .45, hit: .5 }, normal: { err: .016, turn: .87, range: 800, react: .28, lead: .97, dodge: .75, hit: .75 }, hard: { err: .008, turn: 1, range: 920, react: .15, lead: 1, dodge: 1, hit: 1 } };
 export const NAMES = ['ელვარე', 'გრიგალი', 'ნიავი', 'ზვირთი', 'მეხი', 'ქარბუქი', 'ალმასი', 'შევარდენი'];
 // Help with aiming. cone: how far from the nose the guns can follow the cross (radians); wide: metres around the mark that count as "on it";
@@ -133,16 +134,16 @@ export class Sim {
     return bt > 1 ? null : { part, at: new V().copy(s.p).addScaledVector(s.v, dt * bt) };
   }
   hurt(p, part, n, by, at, burn) {
-    if (p.dead || p.shield > 0) return; if (!burn) p.sinceHit = 0; if (by) { p.last = by; p.lastT = this.t; p.dmgBy.set(by, (p.dmgBy.get(by) || 0) + n); } if (part === 'eng' && p.hp.eng <= 0) part = 'hull', n *= .55; const was = p.hp[part]; p.hp[part] -= n; if (p.hp[part] > 0 || was <= 0) return;
+    if (p.dead || p.shield > 0) return; if (!burn) p.sinceHit = 0; if (by) { p.last = by; p.lastT = this.t; p.dmgBy.set(by, (p.dmgBy.get(by) || 0) + n); } if (part === 'eng' && p.hp.eng <= 0) part = 'hull', n *= .55; const was = p.hp[part]; p.hp[part] -= n; if (part === 'hull' && !burn && p.hp.hull > 0 && p.fire <= 0 && p.hp.hull < TANK * p.spec.hp.hull) { p.fire = 5; this.emit('burn', { p, fuel: true }); } if (p.hp[part] > 0 || was <= 0) return;
     if (part === 'eng') { p.fire = 9; this.emit('burn', { p }); return; } p.torn = part; this.kill(p, by, part);
   }
   kill(p, by, why) {
     if (p.dead) return; if (!by && p.last && this.t - p.lastT < 9) by = p.last; if (by === p) by = null; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.spin = (this.R() < .5 ? -1 : 1) * (2.4 + this.R() * 3) * (why === 'wl' ? -Math.sign(1) : 1); p.gone = why === 'hull' || why === 'ground' || why === 'ram'; p.boosting = p.firing = false; p.last = null;
-    let help = null; for (const [q, n] of p.dmgBy) if (q !== by && q !== p && n > 45) help = q; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); this.onKill?.(p, by, why, help); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p });
+    let help = null; for (const [q, n] of p.dmgBy) if (q !== by && q !== p && n > 45) help = q; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); this.onKill?.(p, by, why, help); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' });
   }
   count(p, by, help) { if (this.over) return; p.deaths++; if (by && by.team !== p.team) by.kills++; if (help) help.assists++; }
   // a plane of another computer went down: that computer has already decided how
-  fall(p, by, why, help, d) { if (p.dead) return; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p }); }
+  fall(p, by, why, help, d) { if (p.dead) return; p.dead = true; p.deadT = 0; p.why = why; p.by = by; p.torn = d.torn || ''; p.gone = !!d.gone; p.spin = d.spin || 3; p.boosting = p.firing = false; p.fire = 0; if (this.auth) this.count(p, by, help); this.emit('kill', { p, by, why, help }); if (p.gone) this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p, air: why !== 'ground' }); }
   wreck(p, dt) {
     p.deadT += dt; if (!p.gone) { p.v.y -= G * dt * 1.3; p.v.multiplyScalar(1 - .1 * dt); p.p.addScaledVector(p.v, dt); p.q.multiply(dq.setFromAxisAngle(c.set(0, 0, 1), p.spin * dt)); p.q.multiply(dq.setFromAxisAngle(c.set(1, 0, 0), -.35 * dt)); if (p.p.y < this.world.ground(p.p.x, p.p.z) + 1 || p.deadT > 5.5) { p.gone = true; this.emit('boom', { at: p.p.clone(), v: p.v.clone(), p }); } }
     if (p.mine && p.deadT > (p.human ? 4.2 : 5.5) && !this.over) this.spawn(p);

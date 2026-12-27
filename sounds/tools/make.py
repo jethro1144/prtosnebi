@@ -29,6 +29,14 @@ for i in range(6): r = 1 + (i % 3 - 1) * .05; S[f'hit{i}'] = (press(mix(.42, (cu
 for i in range(5): r = .80 + (i % 3) * .05; S[f'slam{i}'] = (press(mix(.52, (crisp(decay(cut('116645', plate[i + 2], .4, .15, r), 170), 90), 1.0), (filt(cut('396686', hood[i + 2], .3, .12, r), 40, 900), .55), (cut('182263', tick[(i + 3) % 7], .5, .2, r), .8)), 1.9),)
 # a bullet passing close by
 for i, t in enumerate((2.38, 3.006, 3.592, 4.208)): S[f'zip{i}'] = (press(decay(filt(cut('675602', t, .16, .08), 500), 38), 1.3, .9),)
+# the fuel tank goes up: a real blast in the open with falling bits, the body of the same blast an octave lower, a ball of real fire, and metal parts
+def swell(n, up, down): t = np.arange(n) / SR; return np.minimum(1, t / up) ** 1.5 * np.exp(-np.maximum(0, t - up) / down)
+def at(x, t): return np.concatenate([np.zeros(int(t * SR)), x])
+for i, r in enumerate((.84, .94, .76)):
+    dur = 3.0; w = rate(L('530163', 0, dur * r + .1), r)[:int(dur * SR)]; w[:96] *= np.linspace(0, 1, 96); w /= abs(w).max(); deep = filt(rate(L('530163', 0, 1.0), .5), 28, 130); deep *= swell(len(deep), .012, .45); deep /= abs(deep).max(); fire = filt(L('674903', 6 + 5 * i, 6 + 5 * i + 2.8), 45, 5000); fire *= swell(len(fire), .16, .62); fire /= abs(fire).max()
+    bits = [(at(S[f'slam{(i + j) % 5}'][0], t), g) for j, (t, g) in enumerate(((.03, .5), (.31 + .05 * i, .26), (.74, .16), (1.22 + .07 * i, .10)))]; y = mix(dur, (w, 1.0), (deep, .95), (fire, .62), *bits); y *= np.minimum(1, (dur - np.arange(len(y)) / SR) / .8) ; S[f'blast{i}'] = (press(y, 2.2),)
+# fuel burning on a plane: a loop of the same real fire
+x = filt(L('674903', 24, 26.3), 60, 6000); w = int(.3 * SR); n = int(1.9 * SR); k = np.linspace(0, 1, w); y = x[w:n + w].copy(); y[-w:] = y[-w:] * np.sqrt(1 - k) + x[:w] * np.sqrt(k); y = np.tanh(y / abs(y).max() * 1.6); S['burn'] = (y / abs(y).max() * .8,)
 def ulaw(x): m = np.log1p(255 * np.minimum(1, abs(x))) / np.log(256); return np.round(np.sign(x) * m * 127 + 128).clip(0, 255).astype(np.uint8)
 J, D, at = [], [], 0
 for n, v in S.items():
@@ -36,4 +44,4 @@ for n, v in S.items():
     if len(v) > 1: d['a'], d['b'] = round(v[1] * OUT), round(v[2] * OUT)
     J.append(d); D.append(q.tobytes()); at += len(q); bnd, tn, l, ms = about(v[0]); e10 = env(v[0], 10); print(f'{n:6} {len(q) / OUT:.2f}s  energy % <200 -600 -2k -6k -20k {bnd}  rms first 80 ms {20 * np.log10(np.sqrt((v[0][:3840] ** 2).mean())):.1f} dB  tones {tn[:5]}  -20 dB after {ms} ms', d.get('a', ''), d.get('b', ''))
 j = json.dumps(J, separators=(',', ':')).encode(); out = pathlib.Path(__file__).resolve().parents[2] / 'src' / 'sounds.bin'; out.write_bytes(struct.pack('<I', len(j)) + j + b''.join(D)); print('sounds.bin', round(out.stat().st_size / 1024), 'KB')
-if len(sys.argv) > 1: g, a_, b_ = S['gun']; sheet([('gun, looped twice, then tail', np.concatenate([g[:int(b_ * SR)], g[int(a_ * SR):int(b_ * SR)], S['tail'][0]])), ('hits', np.concatenate([S[f'hit{i}'][0] for i in range(6)])), ('slams', np.concatenate([S[f'slam{i}'][0] for i in range(5)])), ('zips', np.concatenate([S[f'zip{i}'][0] for i in range(4)]))], sys.argv[1])
+if len(sys.argv) > 1: g, a_, b_ = S['gun']; sheet([('gun, looped twice, then tail', np.concatenate([g[:int(b_ * SR)], g[int(a_ * SR):int(b_ * SR)], S['tail'][0]])), ('hits', np.concatenate([S[f'hit{i}'][0] for i in range(6)])), ('slams', np.concatenate([S[f'slam{i}'][0] for i in range(5)])), ('zips', np.concatenate([S[f'zip{i}'][0] for i in range(4)])), *[(f'blast{i}', S[f'blast{i}'][0]) for i in range(3)], ('burn twice', np.concatenate([S['burn'][0]] * 2))], sys.argv[1])

@@ -10,7 +10,7 @@ export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u2
 
 // one plane in 52 bytes
 export function put(d, o, p, t) {
-  const i = (v, k) => { d.setInt16(o, clamp(Math.round(v * k), -32767, 32767), true); o += 2; }; d.setUint8(o, p.id); d.setUint8(o + 1, (p.firing ? 1 : 0) | (p.boosting ? 2 : 0) | (p.dead ? 4 : 0) | (p.shield > 0 ? 8 : 0) | (p.stall ? 16 : 0) | (p.dry ? 32 : 0) | (p.auto ? 64 : 0)); d.setUint8(o + 2, p.life); d.setUint8(o + 3, Math.round(p.boost * 255)); d.setUint32(o + 4, Math.max(0, t) >>> 0, true); o += 8;
+  const i = (v, k) => { d.setInt16(o, clamp(Math.round(v * k), -32767, 32767), true); o += 2; }; d.setUint8(o, p.id); d.setUint8(o + 1, (p.firing ? 1 : 0) | (p.boosting ? 2 : 0) | (p.dead ? 4 : 0) | (p.shield > 0 ? 8 : 0) | (p.stall ? 16 : 0) | (p.dry ? 32 : 0) | (p.auto ? 64 : 0) | (p.fire > 0 ? 128 : 0)); d.setUint8(o + 2, p.life); d.setUint8(o + 3, Math.round(p.boost * 255)); d.setUint32(o + 4, Math.max(0, t) >>> 0, true); o += 8;
   for (const v of [p.p.x, p.p.y, p.p.z]) { d.setFloat32(o, v, true); o += 4; } for (const v of [p.v.x, p.v.y, p.v.z]) i(v, 64); for (const v of [p.q.x, p.q.y, p.q.z, p.q.w]) i(v, 32767); for (const v of [p.w.x, p.w.y, p.w.z]) i(v, 4096); for (const v of [p.ctl.aim.x, p.ctl.aim.y, p.ctl.aim.z]) i(v, 32767);
   for (const k of PARTS) d.setUint8(o++, Math.ceil(clamp(p.hp[k] / p.spec.hp[k]) * 255)); d.setUint8(o, Math.round(p.ctl.thr * 255));
 }
@@ -133,7 +133,7 @@ export class Match {
     if (fresh) { if (s.f & 4) return; const seen = !n.s; n.s = s; n.a.set(0, 0, 0); n.off.set(0, 0, 0); n.qo.identity(); p.fix(); p.life = s.life; p.p.copy(s.p); p.p0.copy(s.p); p.v.copy(s.v); p.q.copy(s.q); p.q0.copy(s.q); this.dress(p, s); this.sim.emit('spawn', { p, first: seen }); return; }
     const o = n.s; if (o) { const dt = (s.t - o.t) / 1000; guess(n, clk, g0); turn(n, clk, qb); n.s = s; if (dt > .004 && dt < .3) n.a.copy(s.v).sub(o.v).divideScalar(dt).clampLength(0, 130); else n.a.set(0, 0, 0); guess(n, clk, g1); n.off.add(g0.sub(g1)); if (n.off.lengthSq() > 3600) n.off.set(0, 0, 0); n.qo.multiply(qb).multiply(turn(n, clk, new Q()).invert()).normalize(); if (Math.abs(n.qo.w) < .7) n.qo.identity(); } else n.s = s; this.dress(p, s);
   }
-  dress(p, s) { PARTS.forEach((k, i) => p.hp[k] = s.hp[i] * MERANI.hp[k]); p.firing = !!(s.f & 1); p.boosting = !!(s.f & 2); p.shield = s.f & 8 ? .25 : 0; p.stall = !!(s.f & 16); p.away = !!(s.f & 64); p.boost = s.boost; p.ctl.thr = s.thr; p.ctl.fire = p.firing; p.ctl.aim.copy(s.aim); if (p.hp.eng <= 0) p.fire = 1; else p.fire = 0; }
+  dress(p, s) { PARTS.forEach((k, i) => p.hp[k] = s.hp[i] * MERANI.hp[k]); p.firing = !!(s.f & 1); p.boosting = !!(s.f & 2); p.shield = s.f & 8 ? .25 : 0; p.stall = !!(s.f & 16); p.away = !!(s.f & 64); p.boost = s.boost; p.ctl.thr = s.thr; p.ctl.fire = p.firing; p.ctl.aim.copy(s.aim); p.fire = s.f & 128 || p.hp.eng <= 0 ? 1 : 0; }
   pose(p, dt) { const n = p.net; if (!n || !n.s) return; const clk = this.sim.clk, h = guess(n, clk, p.p), k = Math.exp(-dt / .08); n.off.multiplyScalar(k); n.qo.slerp(I, 1 - k); p.p.add(n.off); p.v.copy(n.s.v).addScaledVector(n.a, h); p.w.copy(n.s.w); turn(n, clk, p.q).premultiply(n.qo).normalize(); const g = this.world.ground(p.p.x, p.p.z); p.agl = p.p.y - g; if (p.agl < 2) p.p.y = g + 2; if (p.shield > 0 && clk - n.s.t > 400) p.shield = 0; }
 
   // every frame, before and after the steps of the rules. left = time not yet stepped (s)
@@ -149,5 +149,5 @@ export class Match {
     if (n > this.scT) { this.scT = n + 1000; this.all({ k: 'sc', t: s.t, clk: s.clk, s: s.planes.map((p) => this.line(p)), o: this.world.orbs.map((o) => +o.t.toFixed(1)) }); }
   }
   // the state of a guest's plane goes on to the others exactly as it came
-  again(d, o, p) { const s = p.net.s, f = { id: p.id, firing: s.f & 1, boosting: s.f & 2, dead: p.dead, shield: s.f & 8 ? 1 : 0, stall: s.f & 16, dry: s.f & 32, auto: s.f & 64, life: s.life, boost: s.boost, p: s.p, v: s.v, q: s.q, w: s.w, ctl: { aim: s.aim, thr: s.thr }, spec: MERANI, hp: {} }; PARTS.forEach((k, i) => f.hp[k] = s.hp[i] * MERANI.hp[k]); put(d, o, f, s.t); }
+  again(d, o, p) { const s = p.net.s, f = { id: p.id, firing: s.f & 1, boosting: s.f & 2, dead: p.dead, shield: s.f & 8 ? 1 : 0, stall: s.f & 16, dry: s.f & 32, auto: s.f & 64, fire: s.f & 128, life: s.life, boost: s.boost, p: s.p, v: s.v, q: s.q, w: s.w, ctl: { aim: s.aim, thr: s.thr }, spec: MERANI, hp: {} }; PARTS.forEach((k, i) => f.hp[k] = s.hp[i] * MERANI.hp[k]); put(d, o, f, s.t); }
 }
