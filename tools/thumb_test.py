@@ -1,4 +1,4 @@
-# Can a thumb win? A made-up pilot pushes the real stick with the delay (150 ms) and the shaking of a hand, against bots, without a picture. thumb_test.py [seconds] [level] [part: help plain mouse]
+# Can a thumb win? A made-up pilot pushes the real stick with the delay (150 ms) and the shaking of a hand, against bots, without a picture. thumb_test.py [seconds] [level] [part: help plain mouse axe (= help, from the cockpit)]
 import pathlib, sys
 from playwright.sync_api import sync_playwright
 here = pathlib.Path(__file__).parent; url = (here.parent / 'dist' / 'index.html').resolve().as_uri(); SEC = int(sys.argv[1]) if len(sys.argv) > 1 else 240; LEV = sys.argv[2] if len(sys.argv) > 2 else 'normal'; WHO = sys.argv[3:] or ['help', 'plain', 'mouse']
@@ -15,10 +15,10 @@ with sync_playwright() as p:
     for who in WHO:
         c = b.new_context(viewport={'width': 844, 'height': 390}, has_touch=who != 'mouse', is_mobile=who != 'mouse'); pg = c.new_page(); er = []; pg.on('pageerror', lambda e: er.append(str(e))); pg.goto(url); pg.wait_for_function('window.__fr && window.__fr.load', timeout=50000); R = []
         for seed in (11, 22, 33):
-            pg.evaluate("(l) => { const f = __fr; f.nolock = true; window.requestAnimationFrame = () => 0; Object.assign(f.opt, { mode: 'ffa', bots: 5, level: l, kind: 'elva' }); f.play(); }", LEV)
+            pg.evaluate("(l) => { const f = __fr; f.nolock = true; window.requestAnimationFrame = () => 0; Object.assign(f.opt, { mode: 'ffa', bots: 5, level: l[0], kind: 'elva', view: l[1] }); f.play(); }", [LEV, 'axe' if who == 'axe' else 'back'])
             if who == 'mouse':
                 if seed == 11: pg.evaluate((here / 'pilot.js').read_text(encoding='utf-8'))
                 pg.evaluate("(s) => { let r = s; Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647; __fr.hud.draw = () => {}; }", seed); pg.evaluate("(n) => T.fast(n, 14)", SEC); R.append(pg.evaluate("() => { const m = __fr.sim.me; return { t: Math.round(__fr.sim.t), kills: m.kills, deaths: m.deaths, acc: +(100 * m.hits / Math.max(1, m.shots)).toFixed(1), dmg: Math.round(m.dealt) }; }"))
-            else: R.append(pg.evaluate(THUMB, [SEC, who == 'help', seed]))
+            else: R.append(pg.evaluate(THUMB, [SEC, who in ('help', 'axe'), seed]))
         print(who, 'kills', sum(r['kills'] for r in R), 'deaths', sum(r['deaths'] for r in R), 'accuracy', [r['acc'] for r in R], 'damage', sum(r['dmg'] for r in R), er[:1], flush=True); c.close()
     b.close()

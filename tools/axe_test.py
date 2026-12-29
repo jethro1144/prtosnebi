@@ -1,0 +1,20 @@
+# Axe's View Mode with a real key and a real finger: in and out, after a reload, when the plane is lost, in the pause, with other graphics; what a frame costs. axe_test.py
+import pathlib
+from playwright.sync_api import sync_playwright
+from door import enter
+here = pathlib.Path(__file__).parent; url = (here.parent / 'dist' / 'index.html').resolve().as_uri(); bad = []
+def ok(name, v): print(('ok  ' if v else 'BAD ') + name); bad.append(name) if not v else None
+IN = "() => [__fr.opt.view, __fr.cock.o.visible, __fr.cam.near, +__fr.cam.position.distanceTo(__fr.S.pos.get(__fr.sim.me)).toFixed(1)]"
+with sync_playwright() as p:
+    b = p.chromium.launch(headless=True, args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']); er = []
+    c = b.new_context(viewport={'width': 1366, 'height': 768}); pg = c.new_page(); pg.set_default_timeout(20000); pg.on('pageerror', lambda e: er.append(str(e))); pg.on('console', lambda m: er.append(m.text) if m.type == 'error' else None); pg.goto(url); enter(pg)
+    PLAY = "() => { const f = __fr; f.nolock = true; Object.assign(f.opt, { full: false, bots: 7 }); f.play(); f.sim.me.shield = 99; }"; pg.evaluate(PLAY); pg.wait_for_timeout(700); q = pg.evaluate(IN); ok('outside at first', q[0] == 'back' and not q[1] and q[2] == 1.2 and q[3] > 15)
+    pg.keyboard.press('KeyV'); pg.wait_for_timeout(300); q = pg.evaluate(IN); ok(f'V: inside {q}', q[0] == 'axe' and q[1] and q[2] == .5 and q[3] < 6)
+    pg.evaluate("__fr.quality('light')"); pg.wait_for_timeout(400); q = pg.evaluate(IN); ok('light graphics: still inside', q[1]); pg.evaluate("__fr.quality('high')"); pg.wait_for_timeout(400); ok('fine graphics: still inside', pg.evaluate(IN)[1])
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300); q = pg.evaluate(IN); ok('pause: outside', pg.evaluate('__fr.state') == 'pause' and not q[1] and q[3] > 6); pg.click('#popts'); pg.wait_for_timeout(200); ok('settings know it', pg.is_checked('#view')); pg.uncheck('#view'); ok('settings change it', pg.evaluate('__fr.opt.view') == 'back'); pg.check('#view'); pg.screenshot(path=str(here / 'shots' / 'axe-opts.jpg'), type='jpeg', quality=84); pg.keyboard.press('Escape'); pg.wait_for_timeout(150); pg.keyboard.press('Escape'); pg.wait_for_timeout(400); ok('after the pause: inside', pg.evaluate(IN)[1])
+    pg.evaluate("() => { const m = __fr.sim.me; m.shield = 0; __fr.sim.kill(m, null, 'ground'); }"); pg.wait_for_timeout(350); q = pg.evaluate("() => [__fr.sim.me.dead, __fr.cock.o.visible]"); ok(f'the plane is lost: outside {q}', q[0] and not q[1]); pg.wait_for_function("!__fr.sim.me.dead"); pg.wait_for_timeout(250); ok('the new plane: inside', pg.evaluate(IN)[1])
+    pg.add_script_tag(path=str(here / 'pilot.js')); L = {}
+    for v in ('back', 'axe'): pg.evaluate("(v) => { __fr.opt.view = v; }", v); L[v] = pg.evaluate("() => { const r = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; T.cost(30); return T.cost(150); }")
+    print('one frame, ms', L); ok('the cockpit costs next to nothing', L['axe']['ms'] < L['back']['ms'] * 1.25 + .5); pg.reload(); enter(pg); ok('remembered after a reload', pg.evaluate("__fr.opt.view") == 'axe'); c.close()
+    c = b.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=2, has_touch=True, is_mobile=True); pg = c.new_page(); pg.set_default_timeout(20000); pg.on('pageerror', lambda e: er.append(str(e))); pg.goto(url); enter(pg); pg.evaluate(PLAY); pg.wait_for_timeout(600); x, y = pg.evaluate("(() => { const q = __fr.pad.B.find((q) => q.k === 'view'); return [q.x, q.y]; })()"); pg.touchscreen.tap(x, y); pg.wait_for_timeout(1800); q = pg.evaluate(IN); ok(f'phone, the axe: inside {q}', q[1] and pg.evaluate('__fr.gfx') == 'light'); pg.screenshot(path=str(here / 'shots' / 'm844-axe.jpg'), type='jpeg', quality=86); pg.touchscreen.tap(x, y); pg.wait_for_timeout(300); ok('the axe again: outside', not pg.evaluate(IN)[1]); c.close()
+    ok(f'no errors {er[:2]}', not er); b.close(); print('all right' if not bad else f'NOT RIGHT {bad}')
