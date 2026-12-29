@@ -22,6 +22,8 @@ export function news(e, me) {
 }
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, one = (x) => x.toFixed(1).replace('.', ','), grouped = (n) => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+$)/g, ' '), far = (r) => r < 1000 ? Math.round(r / 10) * 10 + ' მ' : one(r / 1000) + ' კმ';
 
+// the health of a plane is a secret until a bullet or a missile has hit it; repaired or new, it is a secret again
+export const wounded = (p) => p.health < .9999;
 export class Hud {
   constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.radio = null; this.dm = new Map(); this.pad = null; this.feed = []; this.hitT = 0; this.killT = 0; this.msg = null; this.hurtDir = []; this.fps = 60; this.showFps = true; this.net = null; this.scale = 1; this.table = false; this.pal = PAL.plain; this.key = () => ''; }
   colours(cb) { this.pal = cb ? PAL.cb : PAL.plain; }
@@ -67,15 +69,16 @@ export class Hud {
     }
     if (!sim.over || sim.net) this.board(sim, me); const T = this.pad; if (T) { const r = 46 * T.t; this.radar(sim, me, cam, T.safe[3] + 14 * T.t + r, T.safe[0] + 14 * T.t + r, r); } else this.radar(sim, me, cam, 117 * u, 117 * u, 82 * u); this.banner(sim, me, dt); if (this.table) this.full(sim, me); if (this.showFps) this.text(`${this.net !== null ? `კავშირი ${this.net} მწმ   ` : ''}${Math.round(this.fps)} FPS`, T ? W / 2 : W - 14 * u, H - 8 * u, 10.5, 'rgba(246,238,219,.6)', T ? 'center' : 'right', 500);
   }
-  // corners around a plane, its name and distance. The health of an enemy is always red, a friend's has the colour of the team; the enemy I aim at shows it part by part: a cell is full when the part is whole and empty when it is gone
+  // the name and the distance of a plane; no frame around an enemy. The health of an enemy is always red, a friend's has the colour of the team; the enemy I aim at shows it part by part: a cell is full when the part is whole and empty when it is gone
   target(p, q, r, me, c, foe, near, cam, ace, vis = 1) {
     const g = this.g, u = this.u, { x, y } = q, s = clamp(9500 / Math.max(60, q.z), 9, 60) * u * (68 / cam.fov), top = p === me.sk && me.lk > .02 ? Math.max(s * .8, 34 * u) : s * .8; g.globalAlpha = (p.shield > 0 ? .45 : 1) * vis;
-    if (!foe) { const t = y - top - 4 * u; g.beginPath(); g.moveTo(x, t - 9 * u); g.lineTo(x + 7 * u, t); g.lineTo(x - 7 * u, t); g.closePath(); g.lineWidth = 3; g.strokeStyle = DARK; g.stroke(); g.fillStyle = c; g.fill(); this.tag(`${called(p)}  ${far(r)}`, x, t - 14 * u, 13.5, this.pal.name); if (p.health < .985) this.thin(x, y + top + 6 * u, p.health, c); return; }
-    for (const [lw, col] of [[near ? 5.4 : 3.8, 'rgba(8,24,32,.5)'], [near ? 3 : 1.7, c]]) { g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = 'miter'; g.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(x + i * s, y + j * s * .52); g.lineTo(x + i * s, y + j * s * .8); g.lineTo(x + i * s * .7, y + j * s * .8); } g.stroke(); }
-    const up = y - top - 40 * u > 110 * u; if (!near) { const yn = up ? y - top - 8 * u : y + top + 24 * u; this.tag(`${called(p)}  ${far(r)}`, x, yn, ace ? 15 : 13.5, ace ? INK.gold : INK.ivory, ace ? 750 : 600); if (ace) this.crown(x, up ? yn - 29 * u : yn + 20 * u); this.thin(x, up ? y + top + 6 * u : y - top - 10 * u, p.health, this.pal.hp, 4); return; }
-    const b = 15 * u, K = ['wl', 'hull', 'eng', 'tail', 'wr'], y0 = up ? y - top - 15 * u : y + top + 9 * u; K.forEach((k, i) => { const X = x + (i - 2.5) * (b + 2.5 * u) + 1.2 * u; g.fillStyle = 'rgba(8,24,32,.7)'; g.fillRect(X - 1.3 * u, y0 - 1.3 * u, b + 2.6 * u, 8.6 * u); g.fillStyle = 'rgba(246,238,219,.16)'; g.fillRect(X, y0, b, 6 * u); g.fillStyle = this.pal.hp; g.fillRect(X, y0, b * clamp(1 - p.loss(k)), 6 * u); });
+    if (!foe) { const t = y - top - 4 * u; g.beginPath(); g.moveTo(x, t - 9 * u); g.lineTo(x + 7 * u, t); g.lineTo(x - 7 * u, t); g.closePath(); g.lineWidth = 3; g.strokeStyle = DARK; g.stroke(); g.fillStyle = c; g.fill(); this.tag(`${called(p)}  ${far(r)}`, x, t - 14 * u, 13.5, this.pal.name); if (wounded(p)) this.thin(x, y + top + 6 * u, p.health, c); return; }
+    const up = y - top - 40 * u > 110 * u; if (!near) { const yn = up ? y - top - 8 * u : y + top + 24 * u; this.tag(`${called(p)}  ${far(r)}`, x, yn, ace ? 15 : 13.5, ace ? INK.gold : INK.ivory, ace ? 750 : 600); if (ace) this.crown(x, up ? yn - 29 * u : yn + 20 * u); if (wounded(p)) this.thin(x, up ? y + top + 6 * u : y - top - 10 * u, p.health, this.pal.hp, 4); return; }
+    const y0 = up ? y - top - 15 * u : y + top + 9 * u; if (wounded(p)) this.cells(p, x, y0);
     const yn = up ? y0 - 7 * u : y0 + 25 * u; this.tag(`${called(p)}  ${far(r)}`, x, yn, 16, ace ? INK.gold : INK.ivory, 750); if (ace) this.crown(x, up ? yn - 31 * u : yn + 22 * u, 1.15);
   }
+  // the health of the enemy I aim at, part by part
+  cells(p, x, y0) { const g = this.g, u = this.u, b = 15 * u; ['wl', 'hull', 'eng', 'tail', 'wr'].forEach((k, i) => { const X = x + (i - 2.5) * (b + 2.5 * u) + 1.2 * u; g.fillStyle = 'rgba(8,24,32,.7)'; g.fillRect(X - 1.3 * u, y0 - 1.3 * u, b + 2.6 * u, 8.6 * u); g.fillStyle = 'rgba(246,238,219,.16)'; g.fillRect(X, y0, b, 6 * u); g.fillStyle = this.pal.hp; g.fillRect(X, y0, b * clamp(1 - p.loss(k)), 6 * u); }); }
   // damage points: one number beside the enemy, it grows while I keep hitting and turns gold when the enemy goes down
   dealt(p, n, big) { if (!(n > 0)) return; let d = this.dm.get(p); if (!d || d.end || d.life !== p.life) this.dm.set(p, d = { n: 0, life: p.life, pop: 0, side: 0, at: null, end: false }); d.n += n; d.t = 1.5; d.pop = Math.max(d.pop, big ? 1.2 : .7); }
   downed(p) { const d = this.dm.get(p); if (d) { d.end = true; d.t = 1.8; d.pop = 1; } }
