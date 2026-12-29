@@ -2,8 +2,8 @@
 // px: at most so many pixels inside; dpr: how much of a dense screen is used; far: how far the fine ground goes, wood: the trees, when it is not the same; msaa: smooth edges
 export const GFX = { light: { px: 1280 * 720, dpr: 1, k: 1, far: .38, wood: .5, msaa: 0 }, low: { dpr: 1, k: .75, far: .55, msaa: 0 }, mid: { dpr: 1, k: 1, far: .8, msaa: 4 }, high: { dpr: 1.5, k: 1, far: 1, msaa: 4 } };
 export const NAMES = { auto: 'ავტომატური', light: 'მსუბუქი', low: 'დაბალი', mid: 'საშუალო', high: 'მაღალი' };
-// the size of the inner picture for a window of w x h points
-export function inner(g, w, h, dpr = 1, scale = 1) { const S = GFX[g], k = Math.min(dpr || 1, S.dpr) * S.k, n = w * h * k * k, p = k * (S.px && n > S.px ? Math.sqrt(S.px / n) : 1) * scale; return [Math.max(64, Math.round(w * p)), Math.max(64, Math.round(h * p))]; }
+// the size of the inner picture for a window of w x h points. The points of a phone are large, so there more of its dense screen is used
+export function inner(g, w, h, dpr = 1, scale = 1, phone = false) { const S = GFX[g], k = Math.min(dpr || 1, phone ? Math.max(S.dpr, 1.6) : S.dpr) * S.k, n = w * h * k * k, p = k * (S.px && n > S.px ? Math.sqrt(S.px / n) : 1) * scale; return [Math.max(64, Math.round(w * p)), Math.max(64, Math.round(h * p))]; }
 // no graphics card at work: the processor draws, because the acceleration is switched off or the driver is missing
 export const soft = (n) => /swiftshader|basic render|llvmpipe|softpipe|software/i.test(n || '');
 // the first choice by the name of the card; when it is wrong, the frames of the first seconds correct it (Pace)
