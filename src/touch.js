@@ -8,7 +8,7 @@ export class Pad {
   // safe: what the notch and the round corners take away [top, right, bottom, left]; jet: missiles and flares are there
   place(W, H, safe = this.safe, jet = true) {
     const t = this.t = clamp(Math.min(H / 390, W / 760), .78, 1.45), [a, r, b, l] = safe; this.W = W; this.H = H; this.safe = safe; this.jet = jet; this.R = 54 * t; this.home = { x: l + 98 * t, y: H - b - 94 * t };
-    const at = (k, x, y, R) => ({ k, x: W - r - x * t, y: H - b - y * t, r: R * t }); this.B = [at('fire', 80, 82, 44), at('boost', 64, 182, 30), ...jet ? [at('flare', 164, 146, 27), at('mis', 178, 54, 33), at('brake', 256, 44, 26)] : [at('brake', 172, 52, 28)], { k: 'pause', x: W - r - 32 * t, y: a + 30 * t, r: 17 * t }];
+    const at = (k, x, y, R) => ({ k, x: W - r - x * t, y: H - b - y * t, r: R * t }); this.B = [at('fire', 80, 82, 44), at('boost', 64, 182, 30), ...jet ? [at('flare', 164, 146, 27), at('mis', 178, 54, 33), at('brake', 256, 44, 26)] : [at('brake', 172, 52, 28)], { k: 'pause', x: W - r - 32 * t, y: a + 30 * t, r: 17 * t }, { k: 'view', x: W - r - 86 * t, y: a + 30 * t, r: 17 * t }];
   }
   clear() { this.ids = new Map(); this.held = new Set(); this.s = null; this.dx = this.dy = 0; this.latch = false; }
   has(k) { return this.held.has(k) || k === 'boost' && this.latch; }

@@ -20,8 +20,8 @@ function shape(kind, q) {
   }); shapes.set(key, g); return g;
 }
 
-const VERT = /* glsl */`${LIGHT}${HAZE}attribute vec2 aM;uniform mat4 uP[${PARTS}];varying vec3 vO,vON,vW,vN,vE,vA;varying float vM;
-void main(){mat4 b=uP[int(aM.x+.5)];vO=position;vON=normal;vM=aM.y;vec4 w=modelMatrix*vec4((b*vec4(position,1.)).xyz,1.);vW=w.xyz;vN=mat3(modelMatrix)*(mat3(b)*normal);hazes(vW,cameraPosition,vE,vA);gl_Position=projectionMatrix*viewMatrix*w;}`;
+const VERT = /* glsl */`${LIGHT}${HAZE}attribute vec2 aM;uniform mat4 uP[${PARTS}];uniform float uIn;varying vec3 vO,vON,vW,vN,vE,vA;varying float vM;
+void main(){mat4 b=uP[int(aM.x+.5)];vO=position;vON=normal;vM=aM.y;vec4 w=modelMatrix*vec4((b*vec4(position,1.)).xyz,1.);vW=w.xyz;vN=mat3(modelMatrix)*(mat3(b)*normal);hazes(vW,cameraPosition,vE,vA);gl_Position=projectionMatrix*viewMatrix*w;if(uIn>.5&&aM.y>.5&&aM.y<1.5)gl_Position=vec4(3.,3.,3.,1.);}`;
 // sun, sky and a mirror of the sky; ro: how rough, me: how much of a metal
 const SHINE = /* glsl */`uniform float uHot;vec3 shine(vec3 c,float ro,float me){vec3 v=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,v)<0.)n=-n;float nl=max(dot(n,SUN),0.),nv=max(dot(n,v),0.),k=2./(ro*ro*ro*ro+.0004)-2.;vec3 f0=mix(vec3(.04),c,me),F=f0+(max(vec3(1.-ro),f0)-f0)*pow(1.-nv,5.),r=reflect(-v,n);
 vec3 m=mix(mix(vec3(.13,.16,.12),sky(r),smoothstep(-.12,.03,r.y)),amb(n),ro);float s=pow(max(dot(n,normalize(SUN+v)),0.),min(k,900.))*(min(k,900.)+2.)*.125;return c*(1.-me)*(SUNC*nl+amb(n)*.92)+F*m+SUNC*f0*min(s,40.)*nl;}
@@ -45,13 +45,14 @@ export class LiteCraft extends Craft {
     this.kind = kind; this.art = J ? 'jet' : 'merani'; const T = TWO[u.uPat.value], P = this.o, nod = (par) => { const n = new THREE.Object3D(); n.par = par; return n; };
     this.wl = nod(); this.wr = nod(); this.tail = nod(); this.al = nod(this.wl); this.ar = nod(this.wr); const S = J?.fore ? null : this.tail; this.sl = nod(S); this.sr = nod(S); this.metal = { emissive: { setRGB() {} }, emissiveIntensity: 0 };
     this.rk = J ? (KINDS[kind].at.rails || []).map(([x]) => nod(Math.abs(x) > 2.2 ? x < 0 ? this.wl : this.wr : null)) : []; this.nodes = [null, this.wl, this.wr, this.tail, this.al, this.ar, this.sl, this.sr, ...this.rk]; if (this.nodes.length > PARTS) throw new Error('too many parts');
-    Object.assign(u, J ? null : OLD, { uHot: { value: .12 }, uMet: { value: T ? T[2] : 0 } });
+    Object.assign(u, J ? null : OLD, { uHot: { value: .12 }, uIn: { value: 0 }, uMet: { value: T ? T[2] : 0 } });
     this.far = { ...u, uA: { value: T ? new THREE.Color(T[0]) : u.uA.value }, uB2: { value: T?.[1] ? new THREE.Color(T[1]) : u.uB.value } }; this.B = { value: Array.from({ length: PARTS }, () => new THREE.Matrix4()) };
     this.simple = this.paint(false, this.B); this.full = this.paint(true, this.B); this.body = new THREE.Mesh(shape(kind, FAR), this.simple); this.body.frustumCulled = false; P.add(this.body);
     if (J) this.ab = J.noz.map((at) => { const f = flame(at); P.add(f.o); return f; }); else this.screw(fine(NEAR, geo).prop);
   }
   paint(full, B) { return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...full ? this.u : this.far, uP: B }, vertexShader: VERT, fragmentShader: full ? near(this.art) : FARP }); }
   // big: how large it stands on the screen, 1 = a hundred metres away without the zoom; menu: it is looked at from all sides
+  inside(v) { this.u.uIn.value = v ? 1 : 0; }
   look(big, menu) { const n = menu || big > .8, f = n && ready[this.art]; this.body.geometry = shape(this.kind, menu ? 1 : n ? NEAR : FAR); this.body.material = f ? this.full : this.simple; }
   place(B, only) { const L = this.nodes; for (let i = 0; i < L.length; i++) { const n = L[i], p = n?.par, on = !n || n.visible && (!p || p.visible); if (only ? !(n && (n === only || p === only) && n.visible) : !on) { B[i].copy(ZERO); continue; } if (!n) { B[i].identity(); continue; } n.updateMatrix(); B[i].copy(n.matrix); if (p) { p.updateMatrix(); if (!only) B[i].premultiply(p.matrix); } if (only === n) B[i].identity(); } }
   set(p, dt, pos, q) { super.set(p, dt, pos, q); this.u.uHot.value = this.J ? 0 : p.boosting ? 2.2 : .12; this.place(this.B.value); }
